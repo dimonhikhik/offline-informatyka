@@ -12,7 +12,7 @@ const shapePaths={
 const labels={
   text:'Текст',image:'Зображення',rect:'Прямокутник',roundRect:'Заокруглений прямокутник',
   ellipse:'Еліпс',triangle:'Трикутник',diamond:'Ромб',arrow:'Стрілка',
-  line:'Лінія',star:'Зірка',table:'Таблиця'
+  line:'Лінія',star:'Зірка',table:'Таблиця',audio:'Аудіо',video:'Відео'
 };
 const vertical={top:'flex-start',middle:'center',bottom:'flex-end'};
 const clamp=(value,min,max)=>Math.max(min,Math.min(value,max));
@@ -20,6 +20,8 @@ const unit=value=>`${value/9.6}cqw`;
 
 export function objectLabel(object,index=-1){
   const label=labels[object?.type]||'Об’єкт';
+  if(object?.formula)return 'Формула · '+object.formula.slice(0,36);
+  if(object?.title&&(object.type==='audio'||object.type==='video'))return label+' · '+object.title;
   if(object?.type==='text'){
     const text=String(object.text??'').trim().replace(/\s+/g,' ');
     if(text)return `${label} «${text.length>36?text.slice(0,36)+'…':text}»`;
@@ -50,6 +52,9 @@ function textContent(object){
     textAlign:object.align,display:'flex',flexDirection:'column',justifyContent:vertical[object.valign]||vertical.top,
     width:'100%',height:'100%'
   });
+  if(object.art==='shadow')text.style.textShadow='0.04em 0.07em 0.13em #2227';
+  if(object.art==='outline')text.style.webkitTextStroke='0.02em #222';
+  if(object.art==='raised')text.style.textShadow='0.025em 0.035em #887773,0.05em 0.07em #4d4140';
   appendRichText(text,object);
   return text;
 }
@@ -115,13 +120,26 @@ function objectNode(object,index,{interactive,links}){
   else if(object.type==='image'){
     content=el('img',{src:object.src,alt:object.alt||'Зображення на слайді',draggable:'false'});
     content.style.objectFit=object.fit==='contain'||object.fit==='cover'?object.fit:'fill';
+  }else if(object.type==='video'||object.type==='audio'){
+    if(links){
+      content=el(object.type,{className:'ppt-media-player',src:object.src,controls:true,preload:'metadata',
+        'aria-label':objectLabel(object),...(object.type==='video'?{playsinline:true}:{})});
+      Object.assign(content.style,{display:'block',maxWidth:'100%',width:'100%',height:'100%'});
+      content.dataset.pptMedia='';
+      node.style.touchAction='manipulation';
+    }else{
+      content=el('div',{className:'ppt-media-placeholder'},
+        object.type==='audio'?'♫':'▷',el('span',{},object.title||objectLabel(object)));
+      Object.assign(content.style,{display:'grid',placeContent:'center',textAlign:'center',width:'100%',height:'100%',
+        background:'#253143',color:'white',borderRadius:'4px',fontSize:unit(18)});
+    }
   }else if(object.type==='table'){
     content=tableContent(object);
     node.style.overflow='hidden';
   }
   else content=shapeContent(object);
   content.style.opacity=clamp(object.opacity??100,0,100)/100;
-  const href=links?linkAddress(object.link):'';
+  const href=links&&!content.matches('audio,video')?linkAddress(object.link):'';
   if(href){
     const anchor=el('a',{className:'slide-object-link',href,target:'_blank',rel:'noopener noreferrer'},content);
     if(object.type!=='text')anchor.setAttribute('aria-label',object.alt||objectLabel(object,index));
@@ -130,7 +148,7 @@ function objectNode(object,index,{interactive,links}){
     node.style.touchAction='manipulation';
   }else{
     node.append(content);
-    if(!interactive){node.style.pointerEvents='none';node.style.touchAction='auto';}
+    if(!interactive&&!content.matches('audio,video')){node.style.pointerEvents='none';node.style.touchAction='auto';}
   }
   return node;
 }

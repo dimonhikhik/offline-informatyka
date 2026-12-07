@@ -1,7 +1,9 @@
+import { validMedia } from './media.js';
 import { cleanName,color,library } from '../office/shared.js';
 import { strFromU8,strToU8,unzipSync,zipSync } from '../../vendor/fflate/browser.js';
 import { TEXT_FONTS,normalizedRuns,richPptxRuns } from './rich-text.js';
 
+export const SLIDE_TRANSITIONS={none:'Без переходу',fade:'Згасання',push:'Зсув',wipe:'Витирання',split:'Розкриття',cover:'Накладання',dissolve:'Розчинення',zoom:'Масштаб'};
 export const SLIDE_ASPECTS={wide:[16,9],standard:[4,3]};
 export const SLIDE_FONTS=TEXT_FONTS;
 export const SLIDE_THEMES={
@@ -14,7 +16,13 @@ export const SLIDE_THEMES={
   coral:{label:'Коралова',background:'#fff0ed',text:'#512d31',accent:'#c65564'},
   slate:{label:'Графіт',background:'#24292f',text:'#f4f6f8',accent:'#e3b45d'},
   mint:{label:'М’ята',background:'#eefaf6',text:'#163f3b',accent:'#187b72'},
-  paper:{label:'Папір',background:'#f7f3e9',text:'#3d3b35',accent:'#91683a'}
+  paper:{label:'Папір',background:'#f7f3e9',text:'#3d3b35',accent:'#91683a'},
+  rose:{label:'Троянда',background:'#fff0f4',text:'#502b3a',accent:'#a64064'},
+  graphite:{label:'Ніч',background:'#242039',text:'#faf4ff',accent:'#e2a2ff'},
+  terracotta:{label:'Теракота',background:'#fff3ec',text:'#44261a',accent:'#a84225'},
+  meadow:{label:'Луг',background:'#f3f7dc',text:'#33421b',accent:'#69842e'},
+  sapphire:{label:'Сапфір',background:'#e9f0ff',text:'#18284b',accent:'#3156a3'},
+  plum:{label:'Слива',background:'#faeef9',text:'#452843',accent:'#944982'}
 };
 export const SLIDE_LAYOUTS={
   title:'Титульний',heading:'Заголовок',blank:'Порожній',twoColumn:'Дві колонки',
@@ -23,7 +31,7 @@ export const SLIDE_LAYOUTS={
 export const SHAPE_TYPES=['rect','ellipse','roundRect','triangle','diamond','arrow','line','star'];
 export const ANIMATION_EFFECTS={none:'Без анімації',appear:'Поява',fade:'Плавна поява',fly:'Виліт знизу',zoom:'Збільшення'};
 export const ANIMATION_TRIGGERS={click:'Після натискання',with:'Разом із попередньою',after:'Після попередньої'};
-const TYPES=['text','image','table',...SHAPE_TYPES];
+const TYPES=['text','image','table','audio','video',...SHAPE_TYPES];
 const MAX_PROJECT_BYTES=20*1024*1024;
 const validImage=/^data:image\/(png|jpeg);base64,[a-z0-9+/=]+$/i;
 const fontName=value=>SLIDE_FONTS.find(font=>font.toLowerCase()===String(value).toLowerCase())||'Arial';
@@ -57,6 +65,7 @@ export function object(type='text'){
   const base={type,x:80,y:160,w:200,h:160,rotation:0,opacity:100,fill:'#68bbef',stroke:'#245f9a',strokeWidth:2,link:''};
   if(type==='text')return {...base,w:800,h:140,text:'Твій текст',size:32,
     font:'Arial',bold:false,italic:false,underline:false,align:'left',valign:'top',bullets:'none',color:'#172033'};
+  if(type==='audio'||type==='video')return {...base,w:type==='audio'?440:640,h:type==='audio'?100:360,title:'',src:'',ext:''};
   if(type==='image')return {...base,w:360,h:240,fit:'stretch',alt:'Зображення на слайді',src:''};
   if(type==='table')return {...base,w:800,h:250,fill:'#bfdbfe',stroke:'#7392af',size:24,font:'Arial',color:'#172033',bold:false,align:'left',head:true,
     cells:[['Стовпець 1','Стовпець 2'],['',''],['','']]};
@@ -65,10 +74,11 @@ export function object(type='text'){
 }
 
 export function slide(layout='title',theme='classic'){
-  const palette=Object.hasOwn(SLIDE_THEMES,theme)?SLIDE_THEMES[theme]:SLIDE_THEMES.classic;
-  const text=(label,options)=>({...object(),text:label,color:palette.text,...options});
-  const heading=text('Заголовок слайда',{y:56,h:104,size:44,bold:true});
-  const introduction=text('Додай свою ідею',{y:235});
+  const palette=theme&&typeof theme==='object'?theme:Object.hasOwn(SLIDE_THEMES,theme)?SLIDE_THEMES[theme]:SLIDE_THEMES.classic;
+  const text=(label,options)=>({...object(),text:label,color:palette.text,font:palette.font||'Arial',...options});
+  const heading=text('Заголовок слайда',{y:56,h:104,size:palette.headingSize||44,bold:true});
+  const titleBlock=text('Заголовок слайда',{y:156,h:112,size:palette.headingSize||56,bold:true,align:'center',valign:'middle'});
+  const introduction=text('Підзаголовок',{y:285,h:86,size:palette.bodySize||25,align:'center'});
   const twoColumn=()=>{
     const column=(label,x)=>text(label,{x,y:190,w:370,h:310,size:27,bullets:'bullet'});
     return [heading,column('Перший пункт',80),column('Другий пункт',510)];
@@ -76,7 +86,7 @@ export function slide(layout='title',theme='classic'){
   const objects={
     blank:()=>[],
     heading:()=>[heading],
-    title:()=>[heading,introduction],
+    title:()=>[titleBlock,introduction],
     twoColumn,
     section:()=>[text('Назва розділу',{y:176,h:155,size:56,bold:true,valign:'middle',align:'center'}),
       {...object('rect'),x:352,y:342,w:256,h:20,fill:palette.accent,strokeWidth:0}],
@@ -88,7 +98,7 @@ export function slide(layout='title',theme='classic'){
     }
   };
   const create=Object.hasOwn(objects,layout)?objects[layout]:objects.title;
-  return {background:palette.background,title:'',notes:'',transition:'none',advance:0,hidden:false,objects:create()};
+  return {background:palette.background,title:'',notes:'',transition:'none',transitionDuration:.35,advance:0,hidden:false,objects:create()};
 }
 
 export const blank=()=>({format:'informatyka-slides',version:1,name:'Моя презентація',aspect:'wide',theme:'classic',slides:[slide()]});
@@ -129,14 +139,20 @@ function validateObject(raw){
     valign:pick(raw.valign,['top','middle','bottom'],'top'),bullets:pick(raw.bullets,['none','bullet','number'],'none'),color:color(raw.color,base.color)
   });
   if(raw.type==='text'){
+    if(['shadow','outline','raised'].includes(raw.art))result.art=raw.art;
     const runs=normalizedRuns(raw.runs,result.text);
     if(runs.length)result.runs=runs;
+  }
+  if(raw.type==='audio'||raw.type==='video'){
+    if(!validMedia(raw))throw Error('Некоректний або завеликий медіафайл.');
+    Object.assign(result,{src:raw.src,ext:raw.ext,title:string(raw.title,120)});
   }
   if(raw.type==='image'){
     if(typeof raw.src!=='string'||!validImage.test(raw.src)||raw.src.length>3000000){
       throw Error('Зображення має бути PNG або JPEG до 2 МБ.');
     }
     Object.assign(result,{src:raw.src,fit:pick(raw.fit,['stretch','contain','cover'],'stretch'),alt:string(raw.alt,240)||base.alt});
+    if(typeof raw.formula==='string'&&raw.formula.trim()){result.formula=string(raw.formula,200);result.formulaInk=color(raw.formulaInk,'#172033');}
     const chart=chartData(raw.chart);
     if(chart)result.chart=chart;
   }
@@ -151,14 +167,22 @@ function validate(data){
   if(data?.format!=='informatyka-slides'||data.version!==1||!Array.isArray(data.slides)||!data.slides.length||data.slides.length>50){
     throw Error('Непідтримуваний проєкт презентації (1–50 слайдів).');
   }
+  const customThemes=Object.fromEntries(Object.entries(data.customThemes||{}).filter(([key,value])=>
+    /^theme-[0-9a-f]{16}$/.test(key)&&value&&typeof value==='object'&&typeof value.label==='string'&&value.label.trim()
+  ).slice(0,12).map(([key,value])=>[key,{
+    label:value.label.trim().slice(0,50),background:color(value.background),text:color(value.text,'#172033'),
+    accent:color(value.accent,'#2682bd'),font:fontName(value.font),
+    headingSize:number(value.headingSize,56,10,120),bodySize:number(value.bodySize,25,10,120)
+  }]));
   const result={
     ...blank(),name:cleanName(data.name),aspect:pick(data.aspect,Object.keys(SLIDE_ASPECTS),'wide'),
-    theme:pick(data.theme,Object.keys(SLIDE_THEMES),'classic'),
+    theme:pick(data.theme,[...Object.keys(SLIDE_THEMES),...Object.keys(customThemes)],'classic'),
+    ...(Object.keys(customThemes).length?{customThemes}:{}),
     slides:data.slides.map(item=>{
       if(!Array.isArray(item?.objects)||item.objects.length>50)throw Error('На слайді може бути до 50 об’єктів.');
       return {background:color(item.background),title:string(item.title,120),notes:string(item.notes,8000),
-        transition:pick(item.transition,['none','fade','push','wipe'],'none'),advance:number(item.advance,0,0,600),
-        hidden:item.hidden===true,objects:item.objects.map(validateObject)};
+        transition:pick(item.transition,Object.keys(SLIDE_TRANSITIONS),'none'),transitionDuration:number(item.transitionDuration,.35,.1,4),advance:number(item.advance,0,0,600),
+        hidden:item.hidden===true,...(Array.isArray(item.comments)?{comments:item.comments.filter(c=>typeof c==='string'&&c.trim()).slice(0,30).map(c=>c.slice(0,1000))}:{}),objects:item.objects.map(validateObject)};
     })
   };
   if(Array.isArray(data.importWarnings))result.importWarnings=data.importWarnings.filter(value=>typeof value==='string').slice(0,12).map(value=>value.slice(0,180));
@@ -219,10 +243,12 @@ async function imageForPptx(item,position){
 }
 
 function transitionMarkup(item){
-  const effect={none:'',fade:'<p:fade/>',push:'<p:push dir="l"/>',wipe:'<p:wipe dir="l"/>'}[item.transition];
+  const effect={none:'',fade:'<p:fade/>',push:'<p:push dir="l"/>',wipe:'<p:wipe dir="l"/>',split:'<p:split orient="vert" dir="out"/>',
+    cover:'<p:cover dir="l"/>',dissolve:'<p:dissolve/>',zoom:'<p:zoom dir="in"/>'}[item.transition];
   if(!effect&&!item.advance)return '';
   const time=item.advance?' advTm="'+Math.round(item.advance*1000)+'"':'';
-  return '<p:transition spd="med" advClick="1"'+time+'>'+effect+'</p:transition>';
+  const speed=item.transitionDuration<=.3?'fast':item.transitionDuration>1?'slow':'med';
+  return '<p:transition spd="'+speed+'" advClick="1"'+time+'>'+effect+'</p:transition>';
 }
 
 const animationPresets={appear:[1,0],fade:[10,0],fly:[2,4],zoom:[23,0]};
@@ -328,9 +354,12 @@ export async function toPptx(input){
           ...position,fontFace:entry.font,fontSize:entry.size*pointScale,color:entry.color.slice(1),transparency,bold:entry.bold,
           italic:entry.italic,underline:entry.underline,align:entry.align,valign:entry.valign,margin:0
         };
+        if(entry.art==='shadow'||entry.art==='raised')options.shadow={type:'outer',color:'4f3030',opacity:.35,blur:entry.art==='raised'?0:3,angle:45,distance:3};
+        if(entry.art==='outline')options.outline={color:'222222',size:1};
         const contents=richPptxRuns(entry);
         target.addText(contents,options);
       }else if(type==='image')target.addImage(await imageForPptx(entry,position));
+      else if(type==='audio'||type==='video')target.addMedia({...position,type,data:entry.src,extn:entry.ext});
       else if(type==='table'){
         const cells=entry.cells.map((row,index)=>row.map(text=>({
           text,options:{transparency,bold:entry.bold||index===0&&entry.head,
