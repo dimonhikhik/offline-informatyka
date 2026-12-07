@@ -78,7 +78,7 @@ function insidePolygon(point,points){
 }
 
 export function bindCanvas(canvas,viewport,api){
-  let gesture,path,preview,lastTouch,lastTouchActivation;
+  let gesture,path,preview,lastTap,lastActivation;
   function point(e){
     const matrix=canvas.getScreenCTM();
     return matrix?new DOMPoint(e.clientX,e.clientY).matrixTransform(matrix.inverse()):{x:0,y:0};
@@ -136,7 +136,7 @@ export function bindCanvas(canvas,viewport,api){
   }
   function cancel(){
     clearGesture();
-    path=undefined;lastTouch=undefined;
+    path=undefined;lastTap=undefined;
     pathChanged();
   }
   function pointerCancel(e){
@@ -227,15 +227,8 @@ export function bindCanvas(canvas,viewport,api){
       return;
     }
     if(tool==='add-node'){
-      const [hit]=api.selected();
-      if(!hasNodes(hit)){api.notify('Вибери фігуру та натисни на її контур.');return;}
-      const before=clone(doc);
-      try{
-        const node=insertNode(hit,p,20/api.zoom());
-        if(api.commit(before)){api.setNode(node);api.setTool('nodes');}
-        api.render();
-      }catch(error){api.restore(before);api.render();api.notify(error.message);}
-      e.preventDefault();return;
+      begin(e,{mode:'insert-node',start:p});
+      return;
     }
     if(['select','nodes','gradient'].includes(tool)){
       if(handle){
@@ -252,7 +245,7 @@ export function bindCanvas(canvas,viewport,api){
         if(adding||!api.selected().some(o=>o.id===item.id))api.select(item.id,adding);
         if(!api.selected().some(o=>o.id===item.id)){api.render();return;}
         if(tool!=='select'){api.render();e.preventDefault();return;}
-        begin(e,{mode:'move',before:clone(doc),start:p,objectId:item.id,originals:clone(api.selected())});
+        begin(e,{mode:'move',before:clone(doc),start:p,objectId:item.id,originals:clone(api.selected()),adding});
       }else{
         if(!adding)api.select(null);
         api.render();return;
@@ -312,10 +305,13 @@ export function bindCanvas(canvas,viewport,api){
       ];
       if(o.type==='text'&&Math.abs(width)<5&&Math.abs(height)<5){o.w=240;o.h=48;}
     }
-    if(g.mode==='move')for(const original of g.originals){
-      const o=doc.objects.find(item=>item.id===original.id);
-      o.x=Math.max(-9000,Math.min(9000,original.x+dx));
-      o.y=Math.max(-9000,Math.min(9000,original.y+dy));
+    if(g.mode==='move'){
+      if(Math.hypot(dx,dy)>=5/api.zoom())g.moved=true;
+      for(const original of g.originals){
+        const o=doc.objects.find(item=>item.id===original.id);
+        o.x=Math.max(-9000,Math.min(9000,original.x+dx));
+        o.y=Math.max(-9000,Math.min(9000,original.y+dy));
+      }
     }
     if(g.mode==='resize'){
       const o=doc.objects.find(item=>item.id===g.original.id),a=g.original,r=a.angle*Math.PI/180,c=Math.cos(r),s=Math.sin(r);
@@ -390,21 +386,33 @@ export function bindCanvas(canvas,viewport,api){
     api.selectArea?.(ids,g.add);
     api.render();
   }
-  function activateByTouch(g,e){
-    if(e.pointerType!=='touch'||g.mode!=='move'||!api.objectActivated)return;
-    if(distance(g.start,point(e))>=5/api.zoom()){lastTouch=undefined;return;}
-    if(lastTouch?.id===g.objectId&&e.timeStamp-lastTouch.at<420&&distance(lastTouch.point,g.start)<12/api.zoom()){
-      lastTouch=undefined;
-      lastTouchActivation={id:g.objectId,at:e.timeStamp};
+  function activateByTap(g,e){
+    if(g.mode!=='move'||g.moved||g.adding||!api.objectActivated){lastTap=undefined;return;}
+    if(lastTap?.id===g.objectId&&lastTap.pointer===e.pointerType&&
+      e.timeStamp-lastTap.at<420&&distance(lastTap.point,g.start)<12/api.zoom()){
+      lastTap=undefined;lastActivation={id:g.objectId,at:e.timeStamp};
       api.objectActivated(g.objectId);
-    }else lastTouch={id:g.objectId,at:e.timeStamp,point:g.start};
+    }else lastTap={id:g.objectId,at:e.timeStamp,point:g.start,pointer:e.pointerType};
+  }
+  function finishInsertion(g,e){
+    const p=point(e);
+    if(distance(g.start,p)>8/api.zoom())return;
+    const [object]=api.selected();
+    if(!hasNodes(object))return;
+    const before=clone(api.doc());
+    try{
+      const index=insertNode(object,p,20/api.zoom());
+      if(api.commit(before)){api.setNode(index);api.setTool('nodes');}
+    }catch(error){api.restore(before);api.notify(error.message);}
+    api.render();
   }
   function up(e){
     if(!gesture||gesture.id!==e.pointerId)return;
     const g=gesture;
-    if(!['pan','free','pen'].includes(g.mode))move(e);
+    if(!['pan','free','pen','insert-node'].includes(g.mode))move(e);
     clearGesture(false);
     if(g.mode==='pan')return;
+    if(g.mode==='insert-node'){finishInsertion(g,e);return;}
     if(g.mode==='free'){finishFree(g,e);paintPreview();return;}
     if(g.mode==='area'){finishArea(g);paintPreview();return;}
     if(g.mode==='pen'){
@@ -426,13 +434,13 @@ export function bindCanvas(canvas,viewport,api){
     }
     api.commit(g.before);api.render();
     if(g.mode==='draw'&&api.doc().objects.some(o=>o.id===g.objectId))api.objectAdded?.(g.objectId);
-    activateByTouch(g,e);
+    activateByTap(g,e);
   }
   function finishByClick(e){
     if(path&&penTools.has(api.tool())){e.preventDefault();finishPath();return;}
-    if(api.tool()!=='select'||!api.objectActivated)return;
+    if(api.tool()!=='select'||e.shiftKey||api.multiSelect?.()||!api.objectActivated)return;
     const id=e.target.closest('[data-id]')?.getAttribute('data-id');
-    if(id&&(lastTouchActivation?.id!==id||e.timeStamp-lastTouchActivation.at>420))api.objectActivated(id);
+    if(id&&(lastActivation?.id!==id||e.timeStamp-lastActivation.at>420))api.objectActivated(id);
   }
   function finishByKey(e){
     if(e.key==='Enter'&&path){e.preventDefault();finishPath();}
