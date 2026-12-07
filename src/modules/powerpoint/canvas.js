@@ -1,4 +1,5 @@
 import { el } from '../../components/ui.js';
+import { appendRichText } from './rich-text.js';
 
 const width=960,height=540,minSize=20;
 const svgNamespace='http://www.w3.org/2000/svg';
@@ -45,18 +46,11 @@ function textContent(object){
   Object.assign(text.style,{
     color:object.color,fontFamily:object.font||'Arial',
     fontSize:unit(object.size),fontWeight:object.bold?'700':'400',
-    fontStyle:object.italic?'italic':'normal',textDecoration:object.underline?'underline':'none',
+    fontStyle:object.italic?'italic':'normal',
     textAlign:object.align,display:'flex',flexDirection:'column',justifyContent:vertical[object.valign]||vertical.top,
     width:'100%',height:'100%'
   });
-  const value=String(object.text??'');
-  const lines=value.split('\n');
-  if(object.bullets==='bullet'||object.bullets==='number'){
-    const list=el(object.bullets==='bullet'?'ul':'ol',{className:'slide-object-list'},
-      ...lines.map(line=>el('li',{},line)));
-    Object.assign(list.style,{margin:0,paddingInlineStart:'1.35em'});
-    text.append(list);
-  }else text.append(el('div',{},value));
+  appendRichText(text,object);
   return text;
 }
 
@@ -141,23 +135,41 @@ function objectNode(object,index,{interactive,links}){
   return node;
 }
 
-function selectionNode(object,index){
-  const handle=el('span',{className:'slide-resize','data-resize':'true','aria-hidden':'true'});
-  handle.style.pointerEvents='auto';
+function selectionNode(object,index,primary=true){
   const outline=el('div',{className:'slide-object slide-selection is-selected',
-    'data-selected-object':index,'aria-hidden':'true'},handle);
+    'data-selected-object':index,'aria-hidden':'true'});
   outline.style.pointerEvents='none';
   outline.style.transform=`rotate(${object.rotation??0}deg)`;
+  if(primary){
+    for(const direction of ['nw','n','ne','e','se','s','sw','w']){
+      const handle=el('span',{className:'slide-resize','data-resize':direction});
+      handle.style.pointerEvents='auto';
+      outline.append(handle);
+    }
+    const rotate=el('span',{className:'slide-rotate','data-rotate':'true'});
+    rotate.style.pointerEvents='auto';
+    outline.append(rotate);
+  }
   position(outline,object);
   return outline;
 }
 
-export function renderSlide(stage,slide,{aspect='wide',selected=-1,interactive=false,links=false}={}){
+export function renderSlide(stage,slide,{aspect='wide',selected=-1,selectedIndices=[],interactive=false,links=false}={}){
   stage.dataset.slideAspect=aspect;
   stage.style.aspectRatio=aspect==='standard'?'4 / 3':'16 / 9';
   stage.style.background=slide.background;
   const objects=slide.objects.map((object,index)=>objectNode(object,index,{interactive,links}));
-  if(interactive&&slide.objects[selected])objects.push(selectionNode(slide.objects[selected],selected));
+  if(interactive){
+    const selection=[...new Set([...selectedIndices,selected])].filter(index=>slide.objects[index]);
+    for(const index of selection){
+      objects.push(selectionNode(slide.objects[index],index,selection.length===1));
+    }
+    if(selection.length>1){
+      const outline=selectionNode(selectionBox(selection.map(index=>slide.objects[index])),selected);
+      outline.dataset.selectionGroup='true';
+      objects.push(outline);
+    }
+  }
   stage.replaceChildren(...objects);
 }
 
@@ -174,21 +186,29 @@ function closestGuide(position,size,limit,peers,tolerance){
   return best;
 }
 
-function snapping(slide,index,axis){
+function selectionBox(objects){
+  const x=Math.min(...objects.map(object=>object.x));
+  const y=Math.min(...objects.map(object=>object.y));
+  const right=Math.max(...objects.map(object=>object.x+object.w));
+  const bottom=Math.max(...objects.map(object=>object.y+object.h));
+  return {x,y,w:right-x,h:bottom-y,rotation:0};
+}
+
+function snapping(slide,indices,axis){
   const length=axis==='x'?'w':'h',limit=axis==='x'?width:height;
   return [0,limit/2,limit,...slide.objects.flatMap((object,i)=>{
-    if(i===index||object.rotation)return [];
+    if(indices.includes(i)||object.rotation)return [];
     return [object[axis],object[axis]+object[length]/2,object[axis]+object[length]];
   })];
 }
 
 function moveBox(gesture,event,snap){
-  const {from,scaleX,scaleY,slide,index}=gesture;
+  const {from,scaleX,scaleY,slide,indices}=gesture;
   const x=clamp(from.x+(event.clientX-gesture.anchorX)/scaleX,0,width-from.w);
   const y=clamp(from.y+(event.clientY-gesture.anchorY)/scaleY,0,height-from.h);
   if(!snap)return {box:{...from,x,y}};
-  const horizontal=closestGuide(x,from.w,width,snapping(slide,index,'x'),5/scaleX);
-  const vertical=closestGuide(y,from.h,height,snapping(slide,index,'y'),5/scaleY);
+  const horizontal=closestGuide(x,from.w,width,snapping(slide,indices,'x'),5/scaleX);
+  const vertical=closestGuide(y,from.h,height,snapping(slide,indices,'y'),5/scaleY);
   return {
     box:{...from,x:horizontal?.snapped??x,y:vertical?.snapped??y},
     guideX:horizontal?.line,guideY:vertical?.line
@@ -196,33 +216,84 @@ function moveBox(gesture,event,snap){
 }
 
 function resizeBox(gesture,event){
-  const {from,scaleX,scaleY,object}=gesture;
-  const angle=(object.rotation||0)*Math.PI/180,cos=Math.cos(angle),sin=Math.sin(angle);
+  const {from,scaleX,scaleY,object,handle,members}=gesture;
+  const directionX=handle.includes('w')?-1:handle.includes('e')?1:0;
+  const directionY=handle.includes('n')?-1:handle.includes('s')?1:0;
+  const angle=(from.rotation||0)*Math.PI/180,cos=Math.cos(angle),sin=Math.sin(angle);
   const dx=event.clientX-gesture.startX,dy=event.clientY-gesture.startY;
   const localX=(cos*dx+sin*dy)/scaleX,localY=(-sin*dx+cos*dy)/scaleY;
-  const maxW=angle?width:width-from.x,maxH=angle?height:height-from.y;
-  let w=clamp(from.w+localX,minSize,maxW),h=clamp(from.h+localY,minSize,maxH);
-  if((object.type==='image')!==event.shiftKey){
-    const scaleWidth=(from.w+localX)/from.w,scaleHeight=(from.h+localY)/from.h;
+  const maxW=angle?width:directionX<0?from.x+from.w:width-from.x;
+  const maxH=angle?height:directionY<0?from.y+from.h:height-from.y;
+  const minW=Math.max(...members.map(member=>minSize/member.from.w))*from.w;
+  const minH=Math.max(...members.map(member=>minSize/member.from.h))*from.h;
+  let w=directionX?clamp(from.w+directionX*localX,minW,maxW):from.w;
+  let h=directionY?clamp(from.h+directionY*localY,minH,maxH):from.h;
+  if(directionX&&directionY&&((object.type==='image'||members.length>1)!==event.shiftKey)){
+    const scaleWidth=(from.w+directionX*localX)/from.w,scaleHeight=(from.h+directionY*localY)/from.h;
     const factor=Math.abs(scaleWidth-1)>Math.abs(scaleHeight-1)?scaleWidth:scaleHeight;
-    const scale=clamp(factor,Math.max(minSize/from.w,minSize/from.h),Math.min(maxW/from.w,maxH/from.h));
+    const scale=clamp(factor,Math.max(minW/from.w,minH/from.h),Math.min(maxW/from.w,maxH/from.h));
     w=from.w*scale;h=from.h*scale;
   }
-  // Maintain the opposite corner when the handle rotates with the object.
+  // Keep the opposite corner or edge fixed in the object's rotated coordinate system.
   const deltaWidth=(w-from.w)*scaleX,deltaHeight=(h-from.h)*scaleY;
-  const x=clamp(from.x+((cos-1)*deltaWidth-sin*deltaHeight)/2/scaleX,0,width-w);
-  const y=clamp(from.y+(sin*deltaWidth+(cos-1)*deltaHeight)/2/scaleY,0,height-h);
-  return {box:{x,y,w,h}};
+  const shiftX=(cos*directionX*deltaWidth-sin*directionY*deltaHeight-deltaWidth)/2;
+  const shiftY=(sin*directionX*deltaWidth+cos*directionY*deltaHeight-deltaHeight)/2;
+  const x=clamp(from.x+shiftX/scaleX,0,width-w);
+  const y=clamp(from.y+shiftY/scaleY,0,height-h);
+  return {box:{...from,x,y,w,h}};
 }
 
-export function bindSlideCanvas(stage,{getSlide,getSelected,onSelect,onCommit,onEdit,onDelete,getSnap=()=>true}){
+const rotation=value=>((value+180)%360+360)%360-180;
+
+function rotateBox(gesture,event){
+  const {from,center}=gesture;
+  const angle=Math.atan2(event.clientY-center.y,event.clientX-center.x);
+  let value=rotation(from.rotation+(angle-gesture.startAngle)*180/Math.PI);
+  const step=event.shiftKey?15:90;
+  const snapped=Math.round(value/step)*step;
+  if(event.shiftKey||Math.abs(value-snapped)<3)value=rotation(snapped);
+  return {box:{...from,rotation:value}};
+}
+
+function transformMembers(session,box){
+  const {from,kind}=session;
+  const angle=(box.rotation-from.rotation)*Math.PI/180,cos=Math.cos(angle),sin=Math.sin(angle);
+  return session.members.map(member=>{
+    const initial=member.from;
+    let patch;
+    if(session.members.length===1)patch=box;
+    else if(kind==='rotate'){
+      const dx=(initial.x+initial.w/2-from.x-from.w/2)*session.scaleX;
+      const dy=(initial.y+initial.h/2-from.y-from.h/2)*session.scaleY;
+      patch={
+        ...initial,
+        x:clamp(from.x+from.w/2+(cos*dx-sin*dy)/session.scaleX-initial.w/2,0,width-initial.w),
+        y:clamp(from.y+from.h/2+(sin*dx+cos*dy)/session.scaleY-initial.h/2,0,height-initial.h),
+        rotation:rotation(initial.rotation+box.rotation-from.rotation)
+      };
+    }else{
+      const sx=box.w/from.w,sy=box.h/from.h;
+      patch={...initial,x:box.x+(initial.x-from.x)*sx,y:box.y+(initial.y-from.y)*sy,w:initial.w*sx,h:initial.h*sy};
+    }
+    return {index:member.index,patch};
+  });
+}
+
+export function bindSlideCanvas(stage,{getSlide,getSelected,onSelect,onCommit,onEdit,onDelete,
+  getSnap=()=>true,getSelection=()=>[],onCommitMany}){
   let gesture=null,lastTap=null;
-  const live=session=>getSlide()===session.slide&&session.slide.objects[session.index]===session.object;
+  const live=session=>getSlide()===session.slide&&session.members.every(member=>session.slide.objects[member.index]===member.object);
 
   function geometry(index,box){
-    for(const node of stage.querySelectorAll(`[data-object="${index}"],[data-selected-object="${index}"]`)){
+    for(const node of stage.querySelectorAll(`[data-object="${index}"],[data-selected-object="${index}"]:not([data-selection-group])`)){
       position(node,box);
+      node.style.transform=`rotate(${box.rotation??0}deg)`;
     }
+  }
+  function draw(session,box){
+    for(const member of transformMembers(session,box))geometry(member.index,member.patch);
+    const outline=stage.querySelector('[data-selection-group]');
+    if(outline){position(outline,box);outline.style.transform=`rotate(${box.rotation||0}deg)`;}
   }
   function guides(x,y){
     for(const [axis,value] of [['x',x],['y',y]]){
@@ -236,28 +307,38 @@ export function bindSlideCanvas(stage,{getSlide,getSelected,onSelect,onCommit,on
   function cancel(){
     if(!gesture)return;
     const previous=gesture;gesture=null;
-    if(previous.next&&live(previous))geometry(previous.index,previous.from);
+    if(previous.next&&live(previous))draw(previous,previous.from);
     guides();
   }
   function pointerDown(event){
-    if(event.isPrimary===false||event.button!==0||gesture)return;
+    if(event.isPrimary===false||event.button!==0||gesture||event.target.closest('[contenteditable="true"]'))return;
     const tapped=event.target.closest('[data-object],[data-selected-object]');
-    if(!tapped){lastTap=null;onSelect(-1);return;}
+    if(!tapped){lastTap=null;onSelect(-1,event);return;}
     const index=Number(tapped.dataset.object??tapped.dataset.selectedObject);
     const slide=getSlide(),object=slide.objects[index];
     if(!object)return;
-    const resize=Boolean(event.target.closest('[data-resize]'));
+    const handle=event.target.closest('[data-resize]')?.dataset.resize||'se';
+    const kind=event.target.closest('[data-rotate]')?'rotate':event.target.closest('[data-resize]')?'resize':'move';
     const before=stage.getBoundingClientRect();
     if(!before.width||!before.height)return;
-    if(getSelected()!==index)onSelect(index);
+    if(kind==='move'&&(event.shiftKey||event.ctrlKey||event.metaKey)){onSelect(index,event);return;}
+    if(getSelected()!==index&&!getSelection().includes(index))onSelect(index,event);
     const rect=stage.getBoundingClientRect();
     if(!rect.width||!rect.height)return;
+    const indices=[...new Set(getSelection())].filter(value=>slide.objects[value]);
+    if(!indices.includes(index))indices.splice(0,indices.length,index);
+    const members=indices.map(value=>{
+      const member=slide.objects[value];
+      return {index:value,object:member,from:{x:member.x,y:member.y,w:member.w,h:member.h,rotation:member.rotation||0}};
+    });
+    const from=members.length>1?selectionBox(members.map(member=>member.from)):members[0].from;
+    const center={x:rect.left+(from.x+from.w/2)*rect.width/width,y:rect.top+(from.y+from.h/2)*rect.height/height};
     gesture={
-      pointer:event.pointerId,index,slide,object,resize,
+      pointer:event.pointerId,index,slide,object,kind,handle,indices,members,from,center,
       startX:event.clientX,startY:event.clientY,scaleX:rect.width/width,scaleY:rect.height/height,
       anchorX:rect.left+(event.clientX-before.left)*rect.width/before.width,
       anchorY:rect.top+(event.clientY-before.top)*rect.height/before.height,
-      from:{x:object.x,y:object.y,w:object.w,h:object.h},next:null
+      startAngle:Math.atan2(event.clientY-center.y,event.clientX-center.x),next:null
     };
     stage.setPointerCapture(event.pointerId);
     if(event.cancelable)event.preventDefault();
@@ -266,10 +347,10 @@ export function bindSlideCanvas(stage,{getSlide,getSelected,onSelect,onCommit,on
   function pointerMove(event){
     if(!gesture||event.pointerId!==gesture.pointer)return;
     if(!live(gesture)){cancel();return;}
-    if(!gesture.next&&Math.hypot(event.clientX-gesture.startX,event.clientY-gesture.startY)<(gesture.resize?2:5))return;
-    const next=gesture.resize?resizeBox(gesture,event):moveBox(gesture,event,getSnap());
+    if(!gesture.next&&Math.hypot(event.clientX-gesture.startX,event.clientY-gesture.startY)<(gesture.kind==='move'?5:2))return;
+    const next=gesture.kind==='resize'?resizeBox(gesture,event):gesture.kind==='rotate'?rotateBox(gesture,event):moveBox(gesture,event,getSnap());
     gesture.next=next.box;
-    geometry(gesture.index,next.box);
+    draw(gesture,next.box);
     guides(next.guideX,next.guideY);
   }
   function pointerUp(event){
@@ -278,10 +359,14 @@ export function bindSlideCanvas(stage,{getSlide,getSelected,onSelect,onCommit,on
     if(!live(session))return;
     if(session.next){
       lastTap=null;
-      const next=Object.fromEntries(Object.entries(session.next).map(([key,value])=>[key,Math.round(value*10)/10]));
-      if(Object.keys(next).some(key=>next[key]!==session.from[key]))onCommit(session.index,next);
-      else geometry(session.index,session.from);
-    }else if(!session.resize){
+      const changes=transformMembers(session,session.next).map(({index,patch})=>({index,
+        patch:Object.fromEntries(Object.entries(patch).map(([key,value])=>[key,Math.round(value*10)/10]))
+      }));
+      if(changes.some(change=>Object.entries(change.patch).some(([key,value])=>value!==session.slide.objects[change.index][key]))){
+        if(changes.length>1&&onCommitMany)onCommitMany(changes);
+        else for(const change of changes)onCommit(change.index,change.patch);
+      }else draw(session,session.from);
+    }else if(session.kind==='move'){
       const now=performance.now();
       if(lastTap?.object===session.object&&now-lastTap.time<350&&Math.hypot(event.clientX-lastTap.x,event.clientY-lastTap.y)<24){
         lastTap=null;
@@ -291,15 +376,22 @@ export function bindSlideCanvas(stage,{getSlide,getSelected,onSelect,onCommit,on
   }
   function pointerCancel(event){if(gesture?.pointer===event.pointerId){lastTap=null;cancel();}}
   function keyDown(event){
+    if(event.target.closest('[contenteditable="true"]'))return;
     if(event.key==='Escape'&&gesture){event.preventDefault();cancel();return;}
     const index=getSelected(),object=getSlide().objects[index];
     if(!object||event.altKey||event.ctrlKey||event.metaKey)return;
     const directions={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
     if(directions[event.key]){
       const [x,y]=directions[event.key],step=event.shiftKey?10:1;
-      const next={x:clamp(object.x+x*step,0,width-object.w),y:clamp(object.y+y*step,0,height-object.h)};
+      const indices=[...new Set([...getSelection(),index])].filter(value=>getSlide().objects[value]);
+      const box=selectionBox(indices.map(value=>getSlide().objects[value]));
+      const dx=clamp(x*step,-box.x,width-box.x-box.w),dy=clamp(y*step,-box.y,height-box.y-box.h);
+      const changes=indices.map(value=>({index:value,patch:{x:getSlide().objects[value].x+dx,y:getSlide().objects[value].y+dy}}));
       event.preventDefault();
-      if(object.x!==next.x||object.y!==next.y)onCommit(index,next);
+      if(dx||dy){
+        if(changes.length>1&&onCommitMany)onCommitMany(changes);
+        else for(const change of changes)onCommit(change.index,change.patch);
+      }
     }else if(event.key==='Enter'){event.preventDefault();onEdit?.(index);}
     else if(event.key==='Delete'||event.key==='Backspace'){event.preventDefault();onDelete?.(index);}
   }

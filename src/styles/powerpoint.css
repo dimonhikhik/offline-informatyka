@@ -337,3 +337,127 @@
  .powerpoint .slide-thumbnail{width:69px;min-width:69px}
 }
 @media (prefers-reduced-motion: reduce){.ppt-show .ppt-show__stage,.ppt-show [data-ppt-entering]{animation:none!important}}
+
+/* Direct editing, ribbon and slide overview. */
+.powerpoint{
+ --ppt-surface:#fff;--ppt-raised:#f3f4f7;--ppt-line:#dcdfe5;
+ --ppt-muted:#657084;--ppt-accent:#b4482c;--ppt-ink:#263145;
+ background:#eceef2;color:var(--ppt-ink);color-scheme:light;
+}
+.powerpoint .office-top{background:#fff;border-bottom:1px solid var(--ppt-line)}
+.powerpoint .office-top input{background:#f8f9fb;border-color:#e1e4e9;color:var(--ppt-ink)}
+.powerpoint .office-top button,.powerpoint .office-top>a,.powerpoint .office-file>summary{
+ background:#fff;border-color:#e2e4e8;color:#344158;
+}
+.powerpoint .office-top .office-file>summary{background:#b4482c;color:white;border-color:#b4482c}
+.powerpoint .office-top .office-file[open]>div{background:#fff;color:var(--ppt-ink);border:1px solid var(--ppt-line);box-shadow:0 12px 32px #23304526}
+.powerpoint .office-top .office-file button{justify-content:flex-start;text-align:left}
+.powerpoint .office-status{background:#fff;color:var(--ppt-muted);border-top:1px solid #edf0f3}
+.powerpoint .ppt-workspace{background:#e8ebf0;overflow:auto;scrollbar-width:thin;padding:32px 24px}
+.powerpoint .ppt-editor-canvas{
+ width:calc(min(100cqw,100cqh * var(--ppt-ratio,1.7778)) * var(--ppt-zoom,1));
+ max-width:none;overflow:visible;box-shadow:0 3px 16px #23304621;
+}
+.powerpoint .ppt-dock{
+ display:flex;flex-wrap:nowrap;gap:3px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;
+ background:#fff;border-color:var(--ppt-line);padding:4px 9px;
+}
+.powerpoint .ppt-dock>button{
+ flex:none;min-width:70px;width:auto;color:#556075;border:0;border-radius:6px;
+ min-height:46px;background:transparent;padding:4px 10px;font-weight:550;
+}
+.powerpoint .ppt-dock button[aria-expanded=true]{background:#f8e9e2;color:#9c3b24;box-shadow:inset 0 -2px #b4482c}
+.ppt-dock-icon{color:#a04b35;font-size:18px}
+.powerpoint .ppt-film-row{background:#f4f5f7;border-color:var(--ppt-line)}
+.powerpoint .slide-thumbnail{background:#fff;border-color:#dce0e7;color:#374458;border-radius:6px}
+.powerpoint .slide-thumbnail[aria-pressed=true]{background:#fff9f5;border-color:#b4482c;box-shadow:inset 0 0 0 1px #b4482c}
+.ppt-thumbnail-caption small{color:#667085}
+.powerpoint .ppt-film-handle{background:transparent;color:#8a93a3;border-color:transparent}
+.powerpoint .ppt-new-slide{background:#fff;color:#a1422a;border-color:#dce0e7;border-radius:6px}
+.powerpoint .ppt-film-drag-preview{background:#fff;box-shadow:0 8px 26px #23304533}
+.powerpoint .ppt-context{background:#fff;border-color:var(--ppt-line);overflow:auto;scrollbar-width:none;min-height:52px;gap:5px}
+.ppt-selected-label{color:#5c6679}
+.powerpoint .ppt-context>button{flex:none}
+.powerpoint .ppt-context>button[data-ppt-format]{position:sticky;right:0;z-index:2}
+.ppt-text-toolbar{display:flex;align-items:center;gap:3px;flex:1;min-width:max-content}
+.powerpoint .ppt-text-toolbar button{min-width:36px;padding:3px;font-family:Georgia,serif;font-size:17px}
+.powerpoint .ppt-font-bold{font-weight:800}
+.powerpoint .ppt-font-italic{font-style:italic}
+.powerpoint .ppt-font-underline{text-decoration:underline}
+.powerpoint .ppt-text-toolbar select,.powerpoint .ppt-text-toolbar input{
+ background:#fff;color:#263145;border:1px solid #dce0e7;border-radius:5px;min-height:36px;
+ min-width:0;max-width:120px;font-size:14px;padding:4px;
+}
+.powerpoint .ppt-text-toolbar input[type=number]{width:58px}
+.powerpoint .ppt-text-toolbar input[type=color]{width:38px;height:36px;padding:4px}
+.powerpoint .ppt-drawer{background:#fff;border-color:var(--ppt-line);box-shadow:0 -3px 18px #23304512}
+.powerpoint .ppt-drawer-heading,.powerpoint .ppt-dialog-heading{background:#f7f8fa;border-color:var(--ppt-line);color:#263145}
+.powerpoint .ppt-drawer-heading strong,.powerpoint .ppt-section h3{color:#455167}
+.powerpoint .ppt-drawer button,.powerpoint .ppt-context button,.powerpoint .ppt-dialog button{
+ background:#fff;color:#344158;border-color:#dce0e7;
+}
+.powerpoint .ppt-drawer button:hover,.powerpoint .ppt-context button:hover{background:#f5f6f8}
+.powerpoint .ppt-drawer button[aria-pressed=true]{background:#f8e9e2;border-color:#cf8d76;color:#8f351e}
+.powerpoint .ppt-primary{background:#b4482c!important;border-color:#b4482c!important;color:#fff!important}
+.powerpoint .danger{color:#b52a33!important}
+.powerpoint .ppt-field{color:#566276}
+.powerpoint .ppt-field input,.powerpoint .ppt-field select,.powerpoint .ppt-dialog textarea{
+ color:#263145;background:#fff;border-color:#cfd5df;
+}
+.powerpoint .ppt-dialog[open]{background:#fff;border-color:#d5dae2;box-shadow:0 16px 60px #111a3033}
+.powerpoint .ppt-dialog-actions{border-color:var(--ppt-line)}
+.powerpoint .ppt-error{color:#b52a33}
+.powerpoint .ppt-import-note{background:#fff4dc;color:#79541a}
+.powerpoint .ppt-theme-sample{height:62px;font-size:28px}
+.powerpoint .ppt-theme{gap:7px;padding:7px}
+.powerpoint .ppt-viewbar{display:flex;align-items:center;gap:4px;flex:none;min-height:34px;padding:2px 10px;background:#fff;border-top:1px solid var(--ppt-line);color:#657084}
+.ppt-slide-count{flex:1;font-size:12px;white-space:nowrap}
+.powerpoint .ppt-viewbar button{min-height:30px;min-width:32px;padding:3px 8px;color:#586479;background:#fff;border:0;font-size:13px}
+.powerpoint .ppt-viewbar .ppt-quick-show{color:#a1422a}
+.powerpoint .slide-resize{width:26px;height:26px;display:grid;place-items:center;inset:auto;z-index:4;transform:translate(-50%,-50%)}
+.powerpoint .slide-resize::after{width:8px;height:8px;border-radius:2px;border-width:1.5px;box-shadow:0 0 0 1px #147dd6}
+.slide-resize[data-resize=nw]{left:0;top:0;cursor:nwse-resize}
+.slide-resize[data-resize=n]{left:50%;top:0;cursor:ns-resize}
+.slide-resize[data-resize=ne]{left:100%;top:0;cursor:nesw-resize}
+.slide-resize[data-resize=e]{left:100%;top:50%;cursor:ew-resize}
+.slide-resize[data-resize=se]{left:100%;top:100%;cursor:nwse-resize}
+.slide-resize[data-resize=s]{left:50%;top:100%;cursor:ns-resize}
+.slide-resize[data-resize=sw]{left:0;top:100%;cursor:nesw-resize}
+.slide-resize[data-resize=w]{left:0;top:50%;cursor:ew-resize}
+.powerpoint .slide-rotate{position:absolute;left:50%;top:-28px;width:26px;height:26px;transform:translate(-50%,-50%);display:grid;place-items:center;cursor:grab;z-index:4}
+.slide-rotate::before{content:'';position:absolute;top:13px;width:1px;height:28px;background:#147dd6;z-index:-1}
+.slide-rotate::after{content:'↻';display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:white;color:#147dd6;border:1px solid #147dd6;font-size:17px}
+.powerpoint .slide-object.is-editing-text,.powerpoint .slide-text-content[contenteditable=true]{user-select:text;touch-action:auto;cursor:text}
+.powerpoint .slide-text-content[contenteditable=true]{outline:1px dashed #147dd6;caret-color:#147dd6;min-height:1em}
+.powerpoint .slide-canvas.is-editing-text .slide-selection{display:none}
+.ppt-symbol-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
+.powerpoint .ppt-symbol-grid button{font-size:27px;min-height:48px}
+.powerpoint.ppt-sorter .office-workspace{display:flex;min-height:0}
+.powerpoint.ppt-sorter .ppt-workspace,.powerpoint.ppt-sorter .ppt-context{display:none!important}
+.powerpoint.ppt-sorter .ppt-film-row{flex:1;min-width:0;border:0;max-height:none;flex-direction:column}
+.powerpoint.ppt-sorter .slide-film{display:grid;flex:1;min-height:0;min-width:0;width:100%;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));align-content:start;overflow:auto;gap:16px;padding:20px}
+.powerpoint.ppt-sorter .ppt-film-item{width:100%;grid-template-columns:minmax(0,1fr) 44px;align-self:start}
+.powerpoint.ppt-sorter .slide-thumbnail{width:100%;min-width:0;min-height:0;padding:6px}
+.powerpoint.ppt-sorter .ppt-new-slide{font-size:24px;margin:8px 20px;min-height:44px}
+@media(min-width:761px) and (pointer:fine),(min-width:761px) and (pointer:none),(min-width:1001px){
+ .powerpoint.office-editor{grid-template:"title title" auto "ribbon ribbon" auto "workspace inspector" minmax(0,1fr) "viewbar viewbar" auto "status status" auto / minmax(0,1fr) auto}
+ .powerpoint .ppt-viewbar{grid-area:viewbar}
+ .powerpoint .ppt-dock>button{min-width:88px;min-height:38px;flex-direction:row}
+ .powerpoint .ppt-drawer{box-shadow:none}
+}
+@media(max-width:760px),(max-width:1000px) and (pointer:coarse){
+ .powerpoint .ppt-text-toolbar button{min-width:40px;min-height:44px}
+ .powerpoint .ppt-text-toolbar input,.powerpoint .ppt-text-toolbar select{min-height:44px;font-size:16px}
+ .powerpoint .ppt-text-toolbar input[type=color]{height:44px}
+ .powerpoint .ppt-text-toolbar select{max-width:110px}
+ .powerpoint .ppt-workspace{padding:30px 18px}
+ .powerpoint .ppt-dock>button{min-width:65px;font-size:11px;padding:4px 6px}
+ .powerpoint .ppt-viewbar{min-height:38px;padding:0 6px}
+ .powerpoint .ppt-viewbar button{min-height:38px;min-width:38px}
+ .powerpoint .slide-resize{width:32px;height:32px}
+ .powerpoint .slide-rotate{width:34px;height:34px;top:-25px}
+ .powerpoint .slide-resize[data-resize=n],.powerpoint .slide-resize[data-resize=s],.powerpoint .slide-resize[data-resize=e],.powerpoint .slide-resize[data-resize=w]{display:none}
+ .powerpoint.ppt-sorter .slide-film{grid-template-columns:repeat(auto-fill,minmax(140px,1fr));padding:12px;gap:10px}
+ .powerpoint.ppt-text-editing .ppt-film-row{display:none}
+ .powerpoint.ppt-short.ppt-text-editing .ppt-viewbar,.powerpoint.ppt-short.ppt-text-editing .ppt-dock,.powerpoint.ppt-short.ppt-text-editing .office-status{display:none}
+}

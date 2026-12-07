@@ -1,4 +1,5 @@
 import { strFromU8,unzipSync } from '../../vendor/fflate/browser.js';
+import { normalizedRuns } from './rich-text.js';
 
 const relationshipNS='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const packageOrigin='https://presentation.invalid';
@@ -240,6 +241,38 @@ export async function readPptx(file,filename,{object,safeLink}){
     };
   }
 
+  function richTextRuns(body,inheritedBody,palette,kind){
+    const paragraphs=[...(body?.children||[])].filter(node=>node.localName==='p'),runs=[];
+    const inheritedParagraph=first(first(inheritedBody,'lstStyle'),'lvl1pPr')||first(first(inheritedBody,'p'),'pPr');
+    const inheritedRun=first(inheritedParagraph,'defRPr');
+    const title=kind==='title'||kind==='ctrTitle';
+    paragraphs.forEach((paragraph,index)=>{
+      if(index)runs.push({text:'\n'});
+      const defaultRun=first(first(paragraph,'pPr'),'defRPr');
+      for(const child of paragraph.children){
+        if(child.localName==='br'){runs.push({text:'\n'});continue;}
+        if(child.localName!=='r'&&child.localName!=='fld')continue;
+        const content=first(child,'t')?.textContent||'';
+        if(!content)continue;
+        const properties=first(child,'rPr');
+        const value=key=>attr(properties,key)||attr(defaultRun,key)||attr(inheritedRun,key);
+        const font=attr(first(properties,'latin'),'typeface')||attr(first(defaultRun,'latin'),'typeface')||
+          attr(first(inheritedRun,'latin'),'typeface')||'Arial';
+        const inheritedColor=colorAt(first(inheritedRun,'solidFill'),palette,palette.tx1||'#172033');
+        const paragraphColor=colorAt(first(defaultRun,'solidFill'),palette,inheritedColor);
+        const points=Number(value('sz'))/100;
+        runs.push({
+          text:content,font:font.startsWith('+')?'Arial':font,
+          size:points?points*fromPoints:title?44:32,
+          bold:value('b')?isTrue(value('b')):title,italic:isTrue(value('i')),
+          underline:Boolean(value('u')&&!['none','0','false'].includes(value('u'))),
+          color:colorAt(first(properties,'solidFill'),palette,paragraphColor)
+        });
+      }
+    });
+    return normalizedRuns(runs,textContent(body).slice(0,5000));
+  }
+
   function shapeStyle(properties,palette){
     const base=object('rect'),line=first(properties,'ln'),fill=first(properties,'solidFill');
     const alpha=descendant(fill||first(line,'solidFill'),'alpha');
@@ -297,11 +330,11 @@ export async function readPptx(file,filename,{object,safeLink}){
             add({...object(shapeType||'rect'),...position,...shapeStyle(properties,palette),rotation:orientation,link:links(path,item)},item);
           }
           if(text){
-            const texts=descendants(body,'rPr');
-            const styles=new Set(texts.map(style=>Array.from(style.attributes).filter(a=>['sz','b','i','u'].includes(a.localName)).map(a=>a.value).join('|')+
-              attr(first(style,'latin'),'typeface')+colorAt(first(style,'solidFill'),palette)));
-            if(styles.size>1)warn('Форматування окремих слів зведено до стилю текстового блока.');
-            add({...object(),...position,text,...textStyle(body,first(inherited,'txBody'),palette,kind),link:links(path,item)},item);
+            const inheritedBody=first(inherited,'txBody');
+            const entry={...object(),...position,text,...textStyle(body,inheritedBody,palette,kind),link:links(path,item)};
+            const runs=richTextRuns(body,inheritedBody,palette,kind);
+            if(runs.length)entry.runs=runs;
+            add(entry,item);
           }
         }else if(type==='pic'){
           const blip=descendant(first(item,'blipFill'),'blip'),relation=relationships(path).get(relationshipId(blip,'embed'));

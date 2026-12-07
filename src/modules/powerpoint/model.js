@@ -1,14 +1,20 @@
 import { cleanName,color,library } from '../office/shared.js';
 import { strFromU8,strToU8,unzipSync,zipSync } from '../../vendor/fflate/browser.js';
+import { TEXT_FONTS,normalizedRuns,richPptxRuns } from './rich-text.js';
 
 export const SLIDE_ASPECTS={wide:[16,9],standard:[4,3]};
-export const SLIDE_FONTS=['Arial','Aptos','Calibri','Georgia','Times New Roman','Verdana','Courier New'];
+export const SLIDE_FONTS=TEXT_FONTS;
 export const SLIDE_THEMES={
   classic:{label:'Класична',background:'#ffffff',text:'#172033',accent:'#2682bd'},
   ink:{label:'Темна',background:'#14243b',text:'#ffffff',accent:'#75c6ff'},
   ocean:{label:'Океан',background:'#e6f6fb',text:'#0e3e57',accent:'#086580'},
   sunset:{label:'Захід сонця',background:'#fff2d9',text:'#623f22',accent:'#a74a22'},
-  forest:{label:'Ліс',background:'#e7f4e9',text:'#153e31',accent:'#207b57'}
+  forest:{label:'Ліс',background:'#e7f4e9',text:'#153e31',accent:'#207b57'},
+  lavender:{label:'Лаванда',background:'#f0ebfa',text:'#33214d',accent:'#8359b1'},
+  coral:{label:'Коралова',background:'#fff0ed',text:'#512d31',accent:'#c65564'},
+  slate:{label:'Графіт',background:'#24292f',text:'#f4f6f8',accent:'#e3b45d'},
+  mint:{label:'М’ята',background:'#eefaf6',text:'#163f3b',accent:'#187b72'},
+  paper:{label:'Папір',background:'#f7f3e9',text:'#3d3b35',accent:'#91683a'}
 };
 export const SLIDE_LAYOUTS={
   title:'Титульний',heading:'Заголовок',blank:'Порожній',twoColumn:'Дві колонки',
@@ -93,6 +99,20 @@ function tableCells(value,fallback){
   return rows.map(row=>Array.from({length:columns},(_,index)=>string(row[index],200)));
 }
 
+function chartData(value){
+  if(!value||!['bar','line','pie'].includes(value.type)||!Array.isArray(value.labels)||
+    !value.labels.length||value.labels.length>8||!Array.isArray(value.values)||
+    value.values.length!==value.labels.length||!Array.isArray(value.colors)||
+    value.colors.length!==value.labels.length)return;
+  if(!value.labels.every(label=>typeof label==='string')||
+    !value.values.every(number=>Number.isFinite(number)&&Math.abs(number)<=1000000)||
+    !value.colors.every(color=>typeof color==='string'&&/^#[0-9a-f]{6}$/i.test(color)))return;
+  return {
+    type:value.type,title:string(value.title,100),labels:value.labels.map(label=>label.slice(0,40)),
+    values:[...value.values],colors:value.colors.map(color=>color.toLowerCase())
+  };
+}
+
 function validateObject(raw){
   if(!TYPES.includes(raw?.type))throw Error('Непідтримуваний об’єкт на слайді.');
   const base=object(raw.type),x=number(raw.x,base.x,0,940),y=number(raw.y,base.y,0,520);
@@ -102,16 +122,23 @@ function validateObject(raw){
     fill:color(raw.fill,base.fill),stroke:color(raw.stroke,base.stroke),strokeWidth:number(raw.strokeWidth,base.strokeWidth,0,24),
     animation:animationFor(raw.animation)
   };
+  if(typeof raw.group==='string'&&/^[-a-z0-9_]{1,80}$/i.test(raw.group))result.group=raw.group;
   if(raw.type==='text')Object.assign(result,{
     text:string(raw.text,5000),size:number(raw.size,base.size,10,120),font:fontName(raw.font),bold:raw.bold===true,
     italic:raw.italic===true,underline:raw.underline===true,align:pick(raw.align,['left','center','right','justify'],'left'),
     valign:pick(raw.valign,['top','middle','bottom'],'top'),bullets:pick(raw.bullets,['none','bullet','number'],'none'),color:color(raw.color,base.color)
   });
+  if(raw.type==='text'){
+    const runs=normalizedRuns(raw.runs,result.text);
+    if(runs.length)result.runs=runs;
+  }
   if(raw.type==='image'){
     if(typeof raw.src!=='string'||!validImage.test(raw.src)||raw.src.length>3000000){
       throw Error('Зображення має бути PNG або JPEG до 2 МБ.');
     }
     Object.assign(result,{src:raw.src,fit:pick(raw.fit,['stretch','contain','cover'],'stretch'),alt:string(raw.alt,240)||base.alt});
+    const chart=chartData(raw.chart);
+    if(chart)result.chart=chart;
   }
   if(raw.type==='table')Object.assign(result,{
     cells:tableCells(raw.cells,base.cells),head:raw.head!==false,size:number(raw.size,base.size,10,96),
@@ -278,7 +305,7 @@ async function preserveSlideMetadata(blob,slides){
 }
 
 export async function toPptx(input){
-  const doc=validate(input),PptxGenJS=await library('pptxgen.bundle.js','pptxgen'),pptx=new PptxGenJS();
+  const doc=validate(input),PptxGenJS=await library('pptxgen.bundle.js','PptxGenJS'),pptx=new PptxGenJS();
   const standard=doc.aspect==='standard',width=standard?10:40/3,height=7.5;
   if(standard){
     pptx.defineLayout({name:'STANDARD_4_3',width,height});pptx.layout='STANDARD_4_3';
@@ -301,11 +328,7 @@ export async function toPptx(input){
           ...position,fontFace:entry.font,fontSize:entry.size*pointScale,color:entry.color.slice(1),transparency,bold:entry.bold,
           italic:entry.italic,underline:entry.underline,align:entry.align,valign:entry.valign,margin:0
         };
-        const lines=entry.text.split('\n');
-        const contents=entry.bullets==='none'?entry.text:lines.map((text,index)=>({
-          text,options:{...options,breakLine:index<lines.length-1,
-            bullet:{indent:entry.size*.6,...(entry.bullets==='number'?{type:'number',numberStartAt:index+1}:{})}}
-        }));
+        const contents=richPptxRuns(entry);
         target.addText(contents,options);
       }else if(type==='image')target.addImage(await imageForPptx(entry,position));
       else if(type==='table'){

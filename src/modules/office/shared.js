@@ -30,7 +30,7 @@ export function office(root,context,config){
     rememberCurrent();
   },(phase,error)=>{if(!disposed)status.textContent={dirty:'Є зміни…',saving:'Зберігаємо…',saved:'Збережено в «Мої файли»'}[phase]||'Не збережено: '+storageError(error);},undefined,prepareForSave);
   function change(action,redraw=true){if(busy||disposed)return;history.push(JSON.stringify(state));while(history.length>25||history.length>1&&history.reduce((n,s)=>n+s.length,0)>24000000)history.shift();future=[];action();autosave.change();if(redraw)render();}
-  function travel(from,to){if(!from.length||busy)return;to.push(JSON.stringify(state));state=JSON.parse(from.pop());name.value=state.name;autosave.change();render();}
+  function travel(from,to){if(busy)return;view?.commitEditing?.();if(!from.length)return;to.push(JSON.stringify(state));state=JSON.parse(from.pop());name.value=state.name;autosave.change();render();}
   async function run(action){if(busy||disposed)return;prepareForSave();busy=true;host.inert=true;try{await action();}catch(error){context.notify(error.message||storageError(error));}finally{busy=false;host.inert=false;}}
   const input=el('input',{type:'file',hidden:true,accept:config.accept,onChange:e=>{const file=e.target.files[0];e.target.value='';if(file)run(async()=>{await autosave.flush();const next=await config.read(file);if(disposed)return;state=next;record=undefined;history=[];future=[];name.value=state.name;autosave.change();render();});}});
   const menu=el('details',{className:'office-file'},el('summary',{},'Файл'),el('div',{},button('Зберегти',()=>run(async()=>{autosave.change();await autosave.flush();})),button('Відкрити…',()=>input.click()),button('Завантажити проєкт',()=>download(new Blob([JSON.stringify(state)],{type:'application/json'}),cleanName(state.name)+config.ext)),button('Новий',()=>{if(confirm('Створити нову роботу? Поточна залишиться в «Мої файли».'))run(async()=>{autosave.change();await autosave.flush();state=config.blank();record=undefined;history=[];future=[];name.value=state.name;render();});}),input));
@@ -73,6 +73,7 @@ export function office(root,context,config){
     })();
   }
   return {get state(){return state;},host,body,tools,menu,change,run,notify:context.notify,
+    markDirty(){if(!busy&&!disposed)autosave.change();},
     setRender(fn,viewControls){render=fn;view=viewControls;render();},
     lifecycle:{
       getResumePosition(fileId){return record&&record.id===fileId?view?.getPosition():undefined;},
