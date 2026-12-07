@@ -24,7 +24,7 @@ export function printSlides(deck){
   for(const slide of slides){
     const page=output.createElement('section'),stage=output.createElement('div');
     page.className='print-slide';stage.className='slide-canvas';
-    renderSlide(stage,slide,{aspect:deck.aspect,links:true});
+    renderSlide(stage,slide,{aspect:deck.aspect});
     page.append(stage);output.body.append(page);
   }
   const close=()=>frame.remove();

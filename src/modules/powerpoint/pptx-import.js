@@ -1,3 +1,4 @@
+import { packagedMedia } from './media.js';
 import { strFromU8,unzipSync } from '../../vendor/fflate/browser.js';
 import { normalizedRuns } from './rich-text.js';
 
@@ -337,6 +338,20 @@ export async function readPptx(file,filename,{object,safeLink}){
             add(entry,item);
           }
         }else if(type==='pic'){
+          const props=first(item,'nvPicPr');
+          const media=descendant(props,'videoFile')||descendant(props,'audioFile')||descendant(props,'media');
+          if(media){
+            const rels=relationships(path);
+            const relation=rels.get(relationshipId(media,'link')||relationshipId(media,'embed'));
+            const target=relation?.target;
+            const entry=!relation?.external&&target?packagedMedia(target,files[target]):null;
+            if(entry){
+              const position=bounds(first(first(item,'spPr'),'xfrm'),transform,object(entry.type));
+              const name=attr(descendant(props,'cNvPr'),'name');
+              add({...object(entry.type),...position,...entry,title:name||entry.title},item);
+            }else warn('Зовнішнє, непідтримуване або завелике відео чи аудіо пропущено.');
+            continue;
+          }
           const blip=descendant(first(item,'blipFill'),'blip'),relation=relationships(path).get(relationshipId(blip,'embed'));
           const data=relation?.external?'':imagePart(relation?.target);
           if(!data){warn('Деякі рисунки пропущено. Імпорт підтримує вбудовані PNG та JPEG.');continue;}
@@ -380,12 +395,12 @@ export async function readPptx(file,filename,{object,safeLink}){
       .forEach((entry,index)=>{entry.animation.order=index+1;});
     const notes=part(related(path,'notesSlide')),note=descendants(notes,'sp').find(node=>attr(placeholder(node),'type')==='body');
     const transition=first(slide,'transition');
-    const effect=[...(transition?.children||[])].find(item=>['fade','wipe','push'].includes(item.localName))?.localName;
+    const effect=[...(transition?.children||[])].find(item=>['fade','wipe','push','split','cover','dissolve','zoom'].includes(item.localName))?.localName;
     if(transition?.children.length&&!effect)warn('Складні переходи пропущено.');
     if(skipped||animatedShapes.size<animations.size)warn('Частину анімацій об’єктів пропущено або спрощено.');
     return {
       title:attr(common,'name'),notes:textContent(first(note,'txBody')),background,objects:list,
-      transition:effect||'none',advance:attrNumber(transition,'advTm')/1000,hidden:isFalse(attr(slide,'show'))
+      transition:effect||'none',transitionDuration:({fast:.25,med:.35,slow:1.5})[attr(transition,'spd')]||.35,advance:attrNumber(transition,'advTm')/1000,hidden:isFalse(attr(slide,'show'))
     };
   }
 

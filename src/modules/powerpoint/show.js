@@ -1,7 +1,7 @@
 import { button,el } from '../office/shared.js';
-import { orderedAnimations } from './model.js';
+import { orderedAnimations, SLIDE_TRANSITIONS } from './model.js';
 
-const transitions = new Set(['fade', 'push', 'wipe']);
+const transitions = new Set(Object.keys(SLIDE_TRANSITIONS).filter(key=>key!=='none'));
 function entranceGroups(slide) {
   const automatic = [];
   const clicks = [];
@@ -208,6 +208,7 @@ export function showSlides({ host, deck, startIndex = 0, renderSlide, notify, on
     const { slide, index } = slides[position];
     const transition = transitions.has(slide.transition) ? slide.transition : 'none';
     const stage = el('div', { className:'slide-canvas ppt-show__stage', 'aria-label':`Слайд ${index + 1}` });
+    stage.style.setProperty('--ppt-transition-time',(slide.transitionDuration??.35)+'s');
     renderSlide(stage, slide, { interactive:false, links:true, aspect:deck.aspect });
     entrances = entranceGroups(slide);
     objectNodes = [];
@@ -271,7 +272,7 @@ export function showSlides({ host, deck, startIndex = 0, renderSlide, notify, on
   surface.addEventListener('pointerdown', event => {
     if (!event.isPrimary) return;
     suppressTap = false;
-    if (event.pointerType === 'touch' || event.pointerType === 'pen') {
+    if (!event.target.closest('audio,video') && (event.pointerType === 'touch' || event.pointerType === 'pen')) {
       swipe = { id:event.pointerId, x:event.clientX, y:event.clientY };
     }
   });
@@ -294,10 +295,10 @@ export function showSlides({ host, deck, startIndex = 0, renderSlide, notify, on
       event.stopPropagation();
       return;
     }
-    if (!event.target.closest('a,button')) forward();
+    if (!event.target.closest('a,button,audio,video')) forward();
   }, true);
   dialog.addEventListener('keydown', event => {
-    if (event.altKey || event.ctrlKey || event.metaKey || event.target.closest('select,input,textarea')) return;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.target.closest('select,input,textarea,audio,video')) return;
     const { key } = event;
     if (key === ' ' && event.target.closest('button,a')) return;
     const navigation = {
