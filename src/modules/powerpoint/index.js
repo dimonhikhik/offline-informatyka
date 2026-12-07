@@ -1,3 +1,4 @@
+import { mountPresentationOffline } from '../../app/presentation-offline.js';
 import { office,el,button,cleanName,clamp } from '../office/shared.js';
 import { blank,read,slide,object,imageData,toPptx,safeLink,SLIDE_TRANSITIONS,SLIDE_ASPECTS,SLIDE_FONTS,SLIDE_LAYOUTS,SLIDE_THEMES,
   ANIMATION_EFFECTS,ANIMATION_TRIGGERS,animationFor,orderedAnimations } from './model.js';
@@ -26,6 +27,7 @@ const commands=(...children)=>el('div',{className:'ppt-commands'},...children);
 
 export function mount(root,context){
   const app=office(root,context,{id:'powerpoint',label:'Презентації',blank,read,ext:'.slides.json',accept:'.slides.json,.pptx'});
+  mountPresentationOffline(app.host,context.filesystem);
   let active=0,selected=-1,opened=null,inspector='style',clipboard=null,snap=true,themeScope='deck',layerSelection=new Set(),closeShow;
   const dialogs=new Set(),thumbnails=new Map(),panelButtons=new Map();
   let filmOrder=[],pendingImageSlide=null,revealResume=false;
@@ -1210,7 +1212,7 @@ export function mount(root,context){
     if((drawer.contains(focus)||app.tools.contains(focus))&&document.activeElement!==focus)focus.focus({preventScroll:true});
   }
   phone.addEventListener('change',placePanels);
-  const fixedBars=[app.host.querySelector('.office-top'),app.host.querySelector('.office-status'),app.tools,contextBar,filmRow,viewbar];
+  const fixedBars=[app.host.querySelector('.ppt-offline'),app.host.querySelector('.office-top'),app.host.querySelector('.office-status'),app.tools,contextBar,filmRow,viewbar];
   function fitDrawer(){
     if(!phone.matches)return;
     const available=app.host.clientHeight;
