@@ -83,6 +83,20 @@ export function bindCanvas(canvas,viewport,api){
     const matrix=canvas.getScreenCTM();
     return matrix?new DOMPoint(e.clientX,e.clientY).matrixTransform(matrix.inverse()):{x:0,y:0};
   }
+  function touchNode(e){
+    let nearest,best=22;
+    // Screen coordinates keep a 44px touch target at every zoom and resolve overlapping targets by distance.
+    for(const handle of canvas.querySelectorAll('[data-handle="node"]')){
+      const box=handle.getBoundingClientRect();
+      const gap=Math.hypot(e.clientX-box.x-box.width/2,e.clientY-box.y-box.height/2);
+      if(gap>best)continue;
+      const anchor=handle.getAttribute('data-node-kind')==='anchor';
+      if(!nearest||gap<best||anchor&&nearest.getAttribute('data-node-kind')!=='anchor'){
+        nearest=handle;best=gap;
+      }
+    }
+    return nearest;
+  }
   function paintPreview(){
     preview?.remove();
     preview=undefined;
@@ -145,7 +159,7 @@ export function bindCanvas(canvas,viewport,api){
     paintPreview();
   }
   function begin(e,data){
-    gesture={id:e.pointerId,...data};
+    gesture={id:e.pointerId,pointer:e.pointerType,clientStart:{x:e.clientX,y:e.clientY},...data};
     canvas.setPointerCapture(e.pointerId);
     e.preventDefault();
   }
@@ -209,7 +223,10 @@ export function bindCanvas(canvas,viewport,api){
   }
   function down(e){
     if(e.button!==0||gesture||api.blocked())return;
-    const p=point(e),doc=api.doc(),tool=api.tool(),adding=Boolean(e.shiftKey||api.multiSelect?.());
+    const tool=api.tool(),nearby=tool==='nodes'&&e.pointerType==='touch'?touchNode(e):null;
+    // Only node targets extend into the gutter beside the artboard.
+    if(!canvas.contains(e.target)&&!nearby)return;
+    const p=point(e),doc=api.doc(),adding=Boolean(e.shiftKey||api.multiSelect?.());
     if(tool==='hand'){
       begin(e,{mode:'pan',client:[e.clientX,e.clientY],scroll:[viewport.scrollLeft,viewport.scrollTop]});
       return;
@@ -220,7 +237,7 @@ export function bindCanvas(canvas,viewport,api){
       begin(e,{mode:'free',tool,style:api.style(),samples:[{x:p.x,y:p.y,pressure:e.pointerType==='pen'?e.pressure:0}]});
       return;
     }
-    const handle=e.target.closest('[data-handle]'),target=e.target.closest('[data-id]');
+    const handle=nearby??e.target.closest('[data-handle]'),target=e.target.closest('[data-id]');
     const item=target?doc.objects.find(o=>o.id===target.getAttribute('data-id')):undefined;
     if(tool==='select-area'||tool==='lasso'||tool==='select'&&!item&&!handle){
       begin(e,{mode:'area',add:adding,lasso:tool==='lasso',start:p,samples:[p]});
@@ -326,7 +343,7 @@ export function bindCanvas(canvas,viewport,api){
     }
     if(g.mode==='node'){
       if(!g.nodeStart){
-        if(distance(g.start,p)<3/api.zoom())return;
+        if(distance(g.clientStart,{x:e.clientX,y:e.clientY})<(g.pointer==='touch'?7:3))return;
         const original=contour({...g.original});
         const [x,y]=original.points[g.node];
         const start=localPoint(original,g.start);
@@ -446,12 +463,12 @@ export function bindCanvas(canvas,viewport,api){
     if(e.key==='Enter'&&path){e.preventDefault();finishPath();}
   }
   const listeners={pointerdown:down,pointermove:move,pointerup:up,pointercancel:pointerCancel,lostpointercapture:pointerCancel,dblclick:finishByClick,keydown:finishByKey};
-  for(const [event,callback] of Object.entries(listeners))canvas.addEventListener(event,callback);
+  for(const [event,callback] of Object.entries(listeners))(event==='pointerdown'?viewport:canvas).addEventListener(event,callback);
   return {
     cancel,finishPath,hasPath:()=>Boolean(path?.nodes.length),active:()=>Boolean(gesture||path?.nodes.length),
     dispose(){
       cancel();
-      for(const [event,callback] of Object.entries(listeners))canvas.removeEventListener(event,callback);
+      for(const [event,callback] of Object.entries(listeners))(event==='pointerdown'?viewport:canvas).removeEventListener(event,callback);
     }
   };
 }
