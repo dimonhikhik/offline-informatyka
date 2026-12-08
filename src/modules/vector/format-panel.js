@@ -1,5 +1,6 @@
 import { el } from '../../components/ui.js';
 import { clone,FONT_FAMILIES,paintMode } from './model.js';
+import { toolSymbol } from './icons.js';
 
 const button = (text, onClick, attrs={}) => el('button',{type:'button',onClick,...attrs},text);
 const options = values => Object.entries(values).map(([value,label])=>el('option',{value},label));
@@ -19,7 +20,7 @@ function stopsFor(object,kind) {
     .sort((a,b)=>a.offset-b.offset);
 }
 
-export function formatPanel({selected,defaults,change,editDirection}) {
+export function formatPanel({selected,defaults,change,editDirection,pickFill}) {
   const pane=el('div',{className:'vector-format'});
   const fields=[];
   const current=()=>selected()[0]??defaults;
@@ -53,6 +54,11 @@ export function formatPanel({selected,defaults,change,editDirection}) {
     const secondary=el('input',{type:'color',onChange:()=>apply(o=>{o[kind+'2']=secondary.value;})});
     const secondLabel=label('Другий колір',secondary);
     const colors=grid(label('Тип',mode),label('Колір',primary),secondLabel);
+    const picker=kind==='fill'?el('div',{className:'vector-small-actions'},
+      button([toolSymbol('eyedropper'),el('span',{},'Піпетка')],pickFill,{
+        className:'vector-fill-eyedropper',title:'Вибрати колір заливки з малюнка',
+        'aria-label':'Вибрати колір заливки з малюнка'
+      })):null;
     const pattern=kind==='fill'?choice('Візерунок','fillPattern',meshes):null;
     const mesh=el('div',{className:'vector-fields'});
     if(kind==='fill'){
@@ -109,7 +115,7 @@ export function formatPanel({selected,defaults,change,editDirection}) {
             {disabled:list.length<=2,'aria-label':'Видалити точку '+(i+1)}));
       }));
     });
-    return el('details',{open:kind==='fill'},el('summary',{},title),colors,pattern,mesh,gradient,
+    return el('details',{open:kind==='fill'},el('summary',{},title),colors,picker,pattern,mesh,gradient,
       kind==='stroke'?grid(
         field('Товщина','strokeWidth','number',{min:0,max:50,step:.5}),
         choice('Лінія','strokeDash',{solid:'Суцільна',dash:'Штрихи',dot:'Крапки','dash-dot':'Штрих і крапка'}),

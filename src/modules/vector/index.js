@@ -376,7 +376,10 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
       panelButtons.push([id,control,mobile]);target.append(control);
     }
   }
-  const formats=formatPanel({defaults,selected,change,editDirection:kind=>{
+  const formats=formatPanel({defaults,selected,change,pickFill:()=>{
+    activateTool('eyedropper');closePanel();canvas.focus({preventScroll:true});
+    notify('Натисни потрібний колір на малюнку.');
+  },editDirection:kind=>{
     editingPaint=kind;setTool('gradient');closePanel();render();
   }});
   panelBodies.set('style',formats.pane);
