@@ -31,7 +31,7 @@ export function mount(root,context){
   let active=0,selected=-1,opened=null,inspector='style',clipboard=null,snap=true,themeScope='deck',layerSelection=new Set(),closeShow;
   const dialogs=new Set(),thumbnails=new Map(),panelButtons=new Map();
   let filmOrder=[],pendingImageSlide=null,revealResume=false;
-  let textEditor,textDraft=false,zoom=100,sorter=false,ribbonTab='home',grid=false,ruler=false,notesVisible=true;
+  let textEditor,textDraft=false,zoom=100,sorter=false,ribbonTab='home',grid=false,ruler=false,notesVisible=false;
   const originalChange=app.change;
   app.change=(action,redraw=true)=>{textEditor?.commit();commitNotes();originalChange(action,redraw);};
   const current=()=>app.state.slides[active];
@@ -68,7 +68,9 @@ export function mount(root,context){
   const contextBar=el('div',{className:'ppt-context',hidden:true});
   const slideCount=el('span',{className:'ppt-slide-count','aria-live':'polite'});
   const zoomValue=button('100%',()=>setZoom(100),{'aria-label':'Масштаб 100%'});
+  const notesToggle=button('☷',()=>displayToggle('notes'),{title:'Нотатки під слайдом','aria-label':'Нотатки під слайдом','aria-pressed':'false'});
   const viewbar=el('div',{className:'ppt-viewbar'},slideCount,
+    notesToggle,
     button('▦',()=>toggleSorter(),{title:'Огляд слайдів','aria-label':'Огляд слайдів'}),
     button('−',()=>setZoom(zoom-25),{'aria-label':'Зменшити масштаб'}),zoomValue,
     button('+',()=>setZoom(zoom+25),{'aria-label':'Збільшити масштаб'}),
@@ -78,12 +80,14 @@ export function mount(root,context){
   const drawer=el('section',{id:'ppt-drawer',className:'ppt-drawer','aria-labelledby':'ppt-drawer-title',hidden:true},
     el('div',{className:'ppt-drawer-heading'},panelTitle,button('✕',()=>closePanel(true),{'aria-label':'Закрити інструменти'})),panelBody);
   app.body.append(filmRow,workspace,contextBar,notesEditor,filmStatus,filmInstructions);
-  const ribbon=el('div',{className:'ppt-ribbon','aria-label':'Команди вибраної вкладки'});
+  const ribbon=el('div',{id:'ppt-command-ribbon',className:'ppt-ribbon','aria-label':'Команди вибраної вкладки'});
+  const ribbonToggle=button('⌃',()=>setRibbonCollapsed(!ribbon.hidden),{className:'ppt-ribbon-toggle',
+    title:'Згорнути стрічку','aria-label':'Згорнути стрічку','aria-controls':ribbon.id,'aria-expanded':'true'});
   const top=app.host.querySelector('.office-top');
   top.querySelector(':scope > strong').remove();
   top.prepend(app.menu);
   const editTop=button('▷',()=>present(active),{title:'Показ з поточного слайда','aria-label':'Швидкий показ'});
-  top.append(editTop);
+  top.append(ribbonToggle,editTop);
   app.host.insertBefore(viewbar,app.host.querySelector('.office-status'));
   const importNote=button('Деталі імпорту',showImportWarnings,{className:'ppt-import-note',hidden:true});
   app.tools.classList.add('ppt-dock');
@@ -97,6 +101,7 @@ export function mount(root,context){
     const tab=button(panelLabels[key],event=>{
       ribbonTab=key;
       if(phone.matches){togglePanel(key,event.currentTarget,event.detail===0);return;}
+      setRibbonCollapsed(false);
       renderRibbon();
       if(['design','transitions','animation','review'].includes(key))openPanel(key);
     },{'aria-controls':'ppt-drawer','aria-expanded':'false','aria-pressed':'false'});
@@ -268,7 +273,7 @@ export function mount(root,context){
   }
   function toggleSorter(){
     textEditor?.commit();sorter=!sorter;
-    app.host.classList.toggle('ppt-sorter',sorter);renderRibbon();
+    app.host.classList.toggle('ppt-sorter',sorter);placeFilm();renderRibbon();
     updateFilm();
     if(!sorter)scrollToSlide();
   }
@@ -287,6 +292,14 @@ export function mount(root,context){
     canvas.classList.toggle('ppt-grid-overlay',grid);
     rulerX.hidden=rulerY.hidden=!ruler;
     notesEditor.hidden=!notesVisible;
+    notesToggle.setAttribute('aria-pressed',String(notesVisible));
+  }
+  function setRibbonCollapsed(collapsed){
+    ribbon.hidden=collapsed;
+    ribbonToggle.textContent=collapsed?'⌄':'⌃';
+    ribbonToggle.title=collapsed?'Розгорнути стрічку':'Згорнути стрічку';
+    ribbonToggle.setAttribute('aria-label',ribbonToggle.title);
+    ribbonToggle.setAttribute('aria-expanded',String(!collapsed));
   }
   function editOnSlide(index=selected){
     if(current().objects[index]?.type!=='text')return;
@@ -1199,25 +1212,35 @@ export function mount(root,context){
   film.addEventListener('keydown',filmKeys);
   root.addEventListener('keydown',editorKeys);
   const phone=matchMedia('(max-width: 760px), (max-width: 1000px) and (pointer: coarse)');
+  function placeFilm(){
+    const focus=filmRow.contains(document.activeElement)?document.activeElement:null;
+    // Keep the overview in the workspace; otherwise thumbnails form the mobile footer.
+    if(phone.matches&&!sorter)app.host.insertBefore(filmRow,viewbar);
+    else app.body.prepend(filmRow);
+    if(focus&&document.activeElement!==focus)focus.focus({preventScroll:true});
+  }
   function placePanels(){
     const focus=document.activeElement;
-    if(phone.matches){ribbon.remove();app.host.append(drawer,app.tools);closePanel();}
+    if(phone.matches){
+      ribbon.remove();top.after(app.tools,drawer);closePanel();
+    }
     else{
       top.insertBefore(app.tools,top.querySelector('input[aria-label="Назва роботи"]'));
       app.host.insertBefore(ribbon,app.body);
       app.host.insertBefore(drawer,app.body.nextElementSibling);
-      openPanel(opened||'design');
+      if(opened)openPanel(opened);
     }
+    placeFilm();
     renderRibbon();
-    if((drawer.contains(focus)||app.tools.contains(focus))&&document.activeElement!==focus)focus.focus({preventScroll:true});
+    if((drawer.contains(focus)||app.tools.contains(focus)||filmRow.contains(focus))&&document.activeElement!==focus)focus.focus({preventScroll:true});
   }
   phone.addEventListener('change',placePanels);
-  const fixedBars=[app.host.querySelector('.ppt-offline'),app.host.querySelector('.office-top'),app.host.querySelector('.office-status'),app.tools,contextBar,filmRow,viewbar];
+  const fixedBars=[app.host.querySelector('.ppt-offline'),top,app.tools,contextBar,filmRow,viewbar,notesEditor];
   function fitDrawer(){
     if(!phone.matches)return;
     const available=app.host.clientHeight;
     let reserved=0;
-    for(const bar of fixedBars)if(bar!==filmRow||phone.matches)reserved+=bar.offsetHeight;
+    for(const bar of fixedBars)if(bar!==filmRow||!sorter)reserved+=bar.offsetHeight;
     const work=Math.max(0,available-reserved);
     const limit=Math.min(430,available*.55,Math.max(0,work-Math.min(118,work*.32)));
     app.host.style.setProperty('--ppt-drawer-height',`${limit}px`);

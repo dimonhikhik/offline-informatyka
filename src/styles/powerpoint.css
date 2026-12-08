@@ -471,7 +471,7 @@
 .powerpoint .office-top .office-file[open]>div{left:0;right:auto}
 .powerpoint .office-top .office-file>summary{color:#fff;background:var(--ppt-accent);border-color:transparent;border-radius:5px}
 .powerpoint .office-top .office-status{padding:0 4px;border:0;background:transparent;font-size:11px;line-height:1.25;white-space:nowrap;text-align:right}
-.powerpoint .ppt-workspace{background:#f2f1f1;place-items:safe center;padding:28px 24px}
+.powerpoint .ppt-workspace{background:#f2f1f1;place-items:safe center;padding:20px 16px}
 .powerpoint .ppt-editor-canvas{box-shadow:0 1px 12px #35262a27}
 .powerpoint .ppt-notes-editor{min-width:0;grid-column:2;margin:0;border:0;border-radius:0;border-top:1px solid var(--ppt-line);
  min-height:34px;max-height:25vh;width:100%;padding:8px 12px;font:inherit;font-size:13px;color:var(--ppt-ink);background:white;resize:vertical}
@@ -507,9 +507,9 @@
  .powerpoint .office-top>input{flex:0 1 210px;min-width:85px;max-width:210px}
  .powerpoint .ppt-ribbon{grid-area:ribbon;display:flex;gap:0;align-items:stretch;min-width:0;overflow:auto;scrollbar-width:thin;background:#f3eeec;border-bottom:1px solid var(--ppt-line)}
  .ppt-ribbon-group{display:flex;flex-direction:column;align-items:center;justify-content:space-between;flex:0 0 auto;padding:4px 7px 2px;border-inline-end:1px solid #d7cfcc}
- .ppt-ribbon-actions{display:flex;align-items:center;gap:3px;min-height:58px}
+ .ppt-ribbon-actions{display:flex;align-items:center;gap:3px;min-height:48px}
  .ppt-ribbon-caption{color:#685d5d;font-size:10px;padding-bottom:1px}
- .powerpoint .ppt-ribbon-button{min-width:46px;max-width:86px;min-height:52px;flex-direction:column;gap:1px;padding:3px 4px;border:1px solid transparent;border-radius:5px;
+ .powerpoint .ppt-ribbon-button{min-width:46px;max-width:86px;min-height:44px;flex-direction:column;gap:1px;padding:2px 4px;border:1px solid transparent;border-radius:5px;
   font-size:11px;line-height:1.15;text-align:center;white-space:normal;color:var(--ppt-ink);background:transparent}
  .powerpoint .ppt-ribbon-button:hover:not(:disabled),.powerpoint .ppt-ribbon-button[aria-pressed=true]{background:#f8e2db;border-color:#e6b9aa}
  .powerpoint .ppt-ribbon-button:disabled{opacity:.42}
@@ -526,11 +526,18 @@
 }
 @media(max-width:760px),(max-width:1000px) and (pointer:coarse){
  .powerpoint .office-top .office-status{display:none}
+ .powerpoint .ppt-dock{border-top:0;border-bottom:1px solid var(--ppt-line);padding:0 max(5px,env(safe-area-inset-right)) 0 max(5px,env(safe-area-inset-left))}
+ .powerpoint .ppt-dock>button{min-height:44px}
  .powerpoint .ppt-film-row{flex-direction:row-reverse;gap:3px}
+ .powerpoint>.ppt-film-row{border-top:1px solid var(--ppt-line);border-bottom:0;padding-bottom:max(3px,env(safe-area-inset-bottom))}
+ .powerpoint .ppt-workspace{padding:18px 10px}
+ .powerpoint .ppt-drawer{border-radius:0;border-top:0;border-bottom:1px solid var(--ppt-line);box-shadow:none}
+ .powerpoint .ppt-inspector-tabs{display:none}
+ .powerpoint .ppt-viewbar input[type=range],.powerpoint .ppt-viewbar .ppt-quick-show{display:none}
  .powerpoint .ppt-new-slide{width:67px;min-height:44px;padding:2px;font-size:11px}
  .powerpoint .ppt-layout-toggle{min-height:44px;width:32px;padding:0}
  .powerpoint .ppt-notes-editor{flex:none;min-height:34px;max-height:80px;font-size:16px;resize:none}
- .powerpoint.ppt-short .ppt-notes-editor,.powerpoint.ppt-text-editing .ppt-notes-editor{display:none}
+ .powerpoint.ppt-text-editing .ppt-notes-editor{display:none}
  .powerpoint .ppt-layout-grid,.powerpoint .ppt-theme-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
  .powerpoint .ppt-dock>button{min-width:max-content}
  .powerpoint .ppt-dock button[aria-pressed=true]{background:#f8e9e2;color:#9c3b24;box-shadow:inset 0 -2px #b4482c}
@@ -566,9 +573,22 @@
  background:white;border:1px solid #bd775f;color:#7e2613
 }
 .powerpoint .ppt-offline button[hidden]{display:none}
+.powerpoint .ppt-offline[hidden],.powerpoint .ppt-ribbon[hidden]{display:none}
+.powerpoint .ppt-offline .ppt-offline-dismiss{grid-column:-2/-1;width:44px;min-width:44px;min-height:44px;padding:0;font-size:24px;line-height:1}
+.powerpoint .office-top .ppt-ribbon-toggle{min-width:30px;padding-inline:5px;font-size:19px}
 .powerpoint .ppt-offline:is([data-offline-state=cached],[data-offline-state=tab]){background:#ecf8ed;color:#184824;border-color:#c5ddc8}
+.powerpoint .ppt-offline:is([data-offline-state=cached],[data-offline-state=tab]){grid-template-columns:minmax(0,1fr) auto;padding-block:0}
+.powerpoint .ppt-offline:is([data-offline-state=cached],[data-offline-state=tab]) :is(progress,strong){display:none}
 .powerpoint .ppt-offline:is([data-offline-state=cached],[data-offline-state=tab]) progress{accent-color:#228046}
 .powerpoint .ppt-offline[data-offline-state=error]{background:#ffede7;color:#792411;border-color:#dfaaa0}
 @media(min-width:761px) and (pointer:fine),(min-width:761px) and (pointer:none),(min-width:1001px){
  .powerpoint.office-editor{grid-template:"offline offline" auto "title title" auto "ribbon ribbon" auto "workspace inspector" minmax(0,1fr) "viewbar viewbar" auto / minmax(0,1fr) auto}
+}
+@media(max-width:760px),(max-width:1000px) and (pointer:coarse){
+ .powerpoint .office-top .ppt-ribbon-toggle{display:none}
+ .powerpoint.ppt-short .ppt-film-row{max-height:62px}
+ .powerpoint.ppt-short:not(.ppt-sorter) .ppt-thumbnail-caption small{display:none}
+ .powerpoint.ppt-short .ppt-viewbar{min-height:30px;padding-block:0}
+ .powerpoint.ppt-short .ppt-viewbar button{min-height:30px}
+ .powerpoint.ppt-short .ppt-workspace{padding-block:12px}
 }
