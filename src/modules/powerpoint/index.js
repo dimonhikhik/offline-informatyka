@@ -1,4 +1,5 @@
 import { mountPresentationOffline } from '../../app/presentation-offline.js';
+import { isHostedSite } from '../../core/platform.js';
 import { button,decorate,icon } from './controls.js';
 import { commandSearch } from './search.js';
 import { office,el,cleanName,clamp } from '../office/shared.js';
@@ -26,6 +27,10 @@ const color=(value,onChange)=>el('input',{type:'color',value,onChange:event=>onC
 const pressed=(label,value,onClick)=>button(label,onClick,{'aria-pressed':String(Boolean(value))});
 const section=(title,...children)=>el('section',{className:'ppt-section'},el('h3',{},title),...children);
 const commands=(...children)=>el('div',{className:'ppt-commands'},...children);
+
+export function isGitHubPages(page=globalThis.location){
+  return isHostedSite(page)&&page.hostname.endsWith('.github.io');
+}
 
 export function mount(root,context){
   const app=office(root,context,{id:'powerpoint',label:'Презентації',blank,read,ext:'.slides.json',accept:'.slides.json,.pptx'});
@@ -107,6 +112,11 @@ export function mount(root,context){
   const previous=button('‹',()=>selectSlide(active-1),{'aria-label':'Попередній слайд'});
   const next=button('›',()=>selectSlide(active+1),{'aria-label':'Наступний слайд'});
   nameInput.after(el('div',{className:'ppt-landscape-slides'},previous,slidePicker,next));
+  if(isGitHubPages()){
+    top.append(button('Поділитися',sharePptx,{className:'ppt-share',title:'Поділитися презентацією (.pptx)',
+      'aria-label':'Поділитися','aria-haspopup':'dialog'}));
+    app.menu.querySelector(':scope > div').append(button('Поділитися',sharePptx,{'aria-haspopup':'dialog'}));
+  }
   top.append(editTop);
   app.host.insertBefore(viewbar,app.host.querySelector('.office-status'));
   const importNote=button('Деталі імпорту',showImportWarnings,{className:'ppt-import-note',hidden:true});
@@ -645,6 +655,18 @@ export function mount(root,context){
   function insertImage(){
     pendingImageSlide=current();
     imageInput.click();
+  }
+  async function sharePptx(){
+    textEditor.commit();
+    commitNotes();
+    let openShareDialog,blob,filename;
+    await app.run(async()=>{
+      filename=cleanName(app.state.name).replace(/\.pptx$/i,'')+'.pptx';
+      // Load the share UI only on demand. The LAN editor keeps the existing export workflow.
+      ({openShareDialog}=await import('./share.js'));
+      blob=await toPptx(app.state);
+    });
+    if(blob&&app.host.isConnected)openShareDialog(openForm,blob,filename);
   }
   async function exportPptx(){
     const filename=cleanName(app.state.name)+'.pptx';

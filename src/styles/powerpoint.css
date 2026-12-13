@@ -761,3 +761,45 @@ body:has(.powerpoint.office-editor) #notice{
  .powerpoint .office-top .ppt-health .ppt-save-info .office-status{font-size:11px}
  .powerpoint .office-top .ppt-save-info{flex-shrink:1}
 }
+
+/* Share the prepared PowerPoint file on GitHub Pages. */
+.powerpoint .office-top .ppt-share{color:var(--ppt-accent);background:var(--ppt-tint);white-space:nowrap}
+.powerpoint .office-top .ppt-share:not(:disabled):hover{background:#ffe0d3}
+@media(max-width:1000px){
+ .powerpoint .office-top .ppt-share{font-size:0;padding:0;gap:0;min-width:40px}
+}
+@media(max-width:760px),(max-width:1000px) and (pointer:coarse){
+ .powerpoint .office-top .ppt-share{min-width:44px}
+ .powerpoint .office-top:has(.ppt-share) .ppt-start{font-size:0;gap:0}
+}
+@media(max-width:359px){
+ .powerpoint .office-top .ppt-share{display:none}
+}
+.powerpoint .ppt-share-dialog[open]{
+ width:min(402px,calc(100vw - 18px));color:var(--ppt-ink);
+ top:calc(var(--ppt-top,0px) + var(--ppt-height,100dvh) / 2);bottom:auto;margin:0 auto;transform:translateY(-50%);
+}
+.powerpoint .ppt-share-dialog .ppt-dialog-heading{background:white;padding:9px 10px 4px 18px}
+.powerpoint .ppt-share-dialog .ppt-dialog-content{display:grid;grid-template-columns:minmax(0,1fr);gap:9px;padding:6px 18px 18px}
+.powerpoint .ppt-share-dialog .ppt-dialog-actions{display:none}
+.powerpoint .ppt-share-file{
+ display:flex;align-items:center;gap:12px;background:var(--ppt-raised);border-radius:10px;
+ padding:13px;line-height:1.4;overflow-wrap:anywhere;margin-bottom:5px;
+}
+.powerpoint .ppt-share-file .ppt-icon{width:26px;height:26px;color:var(--ppt-accent)}
+.powerpoint .ppt-share-file small{display:block;margin-top:3px;color:var(--ppt-muted)}
+.powerpoint .ppt-share-dialog .ppt-dialog-content :is(button,a.button){
+ display:flex;gap:8px;font-size:14px;min-height:46px;background:white;color:var(--ppt-ink);border-color:var(--ppt-line)
+}
+.powerpoint .ppt-share-dialog .ppt-dialog-content a.button:hover{background:var(--ppt-raised)}
+.powerpoint .ppt-share-dialog p{font-size:13px;line-height:1.5;color:var(--ppt-muted);margin:4px 0 0}
+.powerpoint .ppt-share-dialog a[target]{display:flex;align-items:center;justify-content:center;gap:6px;min-height:42px;color:#185cab;font-size:14px;font-weight:600}
+.powerpoint .ppt-share-dialog a[target]:hover{text-decoration:underline}
+@media(max-width:359px){
+ .powerpoint .ppt-share-dialog h2{font-size:15px;line-height:1.3}
+}
+@media(max-height:420px){
+ .powerpoint .ppt-share-dialog .ppt-dialog-heading{padding-block:0}
+ .powerpoint .ppt-share-dialog .ppt-dialog-content{gap:5px;padding-block:4px}
+ .powerpoint .ppt-share-file{padding:6px 10px;margin-bottom:0}
+}

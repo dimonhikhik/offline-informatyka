@@ -7,6 +7,7 @@ const names={
   'Ромб':'Diamond','Стрілка':'MoveRight','Зірка':'Star',
   'Файл':'Folder','Відкрити…':'FolderOpen','Зберегти':'Save','Новий':'FilePlus','Завантажити проєкт':'FileDown',
   'Експорт PowerPoint (.pptx)':'Presentation','Друк / PDF':'Printer','Деталі імпорту':'Info','До каталогу':'ArrowLeft',
+  'Поділитися':'Share2','Обрати застосунок':'Share2',
   'Основна':'House','Вставлення':'CirclePlus','Дизайн':'Palette','Переходи':'PanelsLeftBottom','Перехід':'PanelsLeftBottom',
   'Анімація':'Sparkles','Рецензування':'MessagesSquare','Вигляд':'Eye','Ефекти':'Sparkles','Ще':'Ellipsis',
   'Усі команди':'Search','Показ':'Play','Показ слайдів':'Presentation','З початку':'SkipBack','З поточного':'Play',

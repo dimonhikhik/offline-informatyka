@@ -36,3 +36,37 @@ test('LAN надає gzip за згодою браузера, HEAD без тіл
   assert.equal(hit.code,304);
   assert.equal(hit.data,undefined);
 });
+
+test('поділитися презентацією можна лише на GitHub Pages через HTTPS',async()=>{
+  const {isGitHubPages}=await import('../src/modules/powerpoint/index.js');
+  assert.ok(isGitHubPages(new URL('https://dimonhikhik.github.io/offline-informatyka/')));
+  for(const url of ['http://dimonhikhik.github.io/','http://192.168.0.1:4173/','https://localhost/','https://othergithub.io/','https://github.io.example.org/']){
+    assert.equal(isGitHubPages(new URL(url)),false);
+  }
+  assert.ok(matchesCommand('здати classroom','Поділитися','Файл'));
+});
+
+test('для системного меню готується лише PPTX з назвою роботи, без посилання на редактор',async()=>{
+  const {shareData}=await import('../src/modules/powerpoint/share.js');
+  const source=new Blob(['test bytes']),name='Моя презентація.pptx';
+  let inspected;
+  const device={share(){assert.fail('Вибір програми має запускатися окремим натисканням');},
+    canShare(data){inspected=data;return true;}};
+  const payload=shareData(source,name,device);
+  assert.equal(inspected,payload);
+  assert.deepEqual(Object.keys(payload),['files']);
+  assert.equal(payload.files.length,1);
+  const [file]=payload.files;
+  assert.ok(file instanceof File);
+  assert.equal(file.name,name);
+  assert.equal(file.type,'application/vnd.openxmlformats-officedocument.presentationml.presentation');
+  assert.equal(await file.text(),await source.text());
+});
+
+test('якщо браузер відхиляє PPTX або підтримує тільки посилання, залишається завантаження',async()=>{
+  const {shareData}=await import('../src/modules/powerpoint/share.js');
+  for(const device of [{},{share(){}},{canShare:()=>true},{share(){},canShare:()=>false},
+    {share(){},canShare(){throw new TypeError('unsupported');}}]){
+    assert.equal(shareData(new Blob(['example']),'Урок.pptx',device),null);
+  }
+});
