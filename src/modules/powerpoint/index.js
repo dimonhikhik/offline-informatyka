@@ -1103,8 +1103,16 @@ export function mount(root,context){
   function renderRibbon(){
     if(phone.matches)return;
     for(const [key,tab] of panelButtons)tab.setAttribute('aria-pressed',String(key===ribbonTab));
+    const focus=document.activeElement;
+    const label=ribbon.contains(focus)?focus.getAttribute('aria-label'):null;
     ribbon.dataset.tab=ribbonTab;
     ribbon.replaceChildren(...ribbonGroups(ribbonTab));
+    // Commands such as New Slide rebuild the ribbon. Preserve the keyboard position.
+    if(label){
+      const replacement=[...ribbon.querySelectorAll('[aria-label]')].find(node=>
+        node.tagName===focus.tagName&&node.getAttribute('aria-label')===label&&!node.disabled&&node.offsetWidth);
+      (replacement||panelButtons.get(ribbonTab))?.focus({preventScroll:true});
+    }
   }
   function renderPanel(){
     const group={animation:'effects',transitions:'effects',shapes:'insert',background:'design',arrange:'home',paragraph:'home',quick:'home'};
@@ -1294,6 +1302,8 @@ export function mount(root,context){
     film.children[next]?.querySelector('.slide-thumbnail')?.focus({preventScroll:true});
   }
   function editorKeys(event){
+    // A sheet or thumbnail can also remove its focused control during a redraw.
+    if(event.target!==document.body&&!root.contains(event.target))return;
     if(event.defaultPrevented||closeShow||event.target.closest('dialog')||dialogs.size)return;
     if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'){event.preventDefault();findCommand();return;}
     if(event.key==='Escape'&&opened){event.preventDefault();closePanel(true);return;}
@@ -1321,7 +1331,7 @@ export function mount(root,context){
     }
   }
   film.addEventListener('keydown',filmKeys);
-  root.addEventListener('keydown',editorKeys);
+  document.addEventListener('keydown',editorKeys);
   function placeFilm(){
     const focus=filmRow.contains(document.activeElement)?document.activeElement:null;
     // Keep the overview in the workspace; otherwise thumbnails form the mobile footer.
@@ -1388,7 +1398,7 @@ export function mount(root,context){
     closeShow?.();
     for(const dialog of dialogs)dialog.close();
     observer?.disconnect();viewportObserver.disconnect();detachCanvas();detachFilm();
-    root.removeEventListener('keydown',editorKeys);film.removeEventListener('keydown',filmKeys);
+    document.removeEventListener('keydown',editorKeys);film.removeEventListener('keydown',filmKeys);
     phone.removeEventListener('change',placePanels);
     window.visualViewport?.removeEventListener('resize',viewport);
     window.visualViewport?.removeEventListener('scroll',viewport);
