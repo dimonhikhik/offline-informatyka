@@ -298,8 +298,55 @@ function transformMembers(session,box){
 }
 
 export function bindSlideCanvas(stage,{getSlide,getSelected,onSelect,onCommit,onEdit,onDelete,
-  getSnap=()=>true,getSelection=()=>[],onCommitMany}){
-  let gesture=null,lastTap=null;
+  getSnap=()=>true,getSelection=()=>[],onCommitMany,onContext,getZoom,onZoom}){
+  let gesture=null,lastTap=null,hold,pinch;
+  const fingers=new Map();
+  const viewport=stage.parentElement;
+  function distance(){
+    const [a,b]=fingers.values();
+    return Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);
+  }
+  function touchDown(event){
+    if(event.pointerType!=='touch'||!getZoom||event.target.closest('[contenteditable=true]'))return;
+    fingers.set(event.pointerId,event);
+    if(fingers.size===2){
+      clearTimeout(hold);cancel();lastTap=null;
+      pinch={distance:Math.max(1,distance()),zoom:getZoom()};
+      stage.setPointerCapture(event.pointerId);
+    }else if(event.target.closest('[data-object]')){
+      hold=setTimeout(()=>{
+        if(gesture?.pointer!==event.pointerId||gesture.next)return;
+        cancel();lastTap=null;onContext?.();
+      },550);
+    }
+  }
+  function touchMove(event){
+    const initial=fingers.get(event.pointerId);
+    if(!initial)return;
+    if(pinch){
+      fingers.set(event.pointerId,event);
+      if(fingers.size!==2)return;
+      const box=stage.getBoundingClientRect(),[a,b]=fingers.values();
+      const x=(a.clientX+b.clientX)/2,y=(a.clientY+b.clientY)/2;
+      onZoom(Math.round(pinch.zoom*distance()/pinch.distance));
+      const next=stage.getBoundingClientRect();
+      viewport.scrollBy(next.left+(x-box.left)*next.width/box.width-x,next.top+(y-box.top)*next.height/box.height-y);
+    }else if(Math.hypot(event.clientX-initial.clientX,event.clientY-initial.clientY)>5)clearTimeout(hold);
+  }
+  function touchEnd(event){
+    if(!fingers.delete(event.pointerId))return;
+    clearTimeout(hold);
+    if(fingers.size<2)pinch=null;
+  }
+  function context(event){
+    if(!onContext||event.target.closest('[contenteditable=true]'))return;
+    const node=event.target.closest('[data-object]');
+    if(!node)return;
+    event.preventDefault();clearTimeout(hold);cancel();lastTap=null;
+    const index=Number(node.dataset.object);
+    if(!getSelection().includes(index))onSelect(index);
+    onContext();
+  }
   const live=session=>getSlide()===session.slide&&session.members.every(member=>session.slide.objects[member.index]===member.object);
 
   function geometry(index,box){
@@ -329,9 +376,13 @@ export function bindSlideCanvas(stage,{getSlide,getSelected,onSelect,onCommit,on
     guides();
   }
   function pointerDown(event){
-    if(event.isPrimary===false||event.button!==0||gesture||event.target.closest('[contenteditable="true"]'))return;
+    if(pinch||event.isPrimary===false||event.button!==0||gesture||event.target.closest('[contenteditable="true"]'))return;
     const tapped=event.target.closest('[data-object],[data-selected-object]');
-    if(!tapped){lastTap=null;onSelect(-1,event);return;}
+    if(!tapped){
+      lastTap=null;onSelect(-1,event);
+      if(event.pointerType==='touch')stage.setPointerCapture(event.pointerId);
+      return;
+    }
     const index=Number(tapped.dataset.object??tapped.dataset.selectedObject);
     const slide=getSlide(),object=slide.objects[index];
     if(!object)return;
@@ -414,6 +465,9 @@ export function bindSlideCanvas(stage,{getSlide,getSelected,onSelect,onCommit,on
     else if(event.key==='Delete'||event.key==='Backspace'){event.preventDefault();onDelete?.(index);}
   }
 
+  const touchHandlers={pointerdown:touchDown,pointermove:touchMove,pointerup:touchEnd,
+    pointercancel:touchEnd,lostpointercapture:touchEnd,contextmenu:context};
+  for(const [type,handler] of Object.entries(touchHandlers))stage.addEventListener(type,handler);
   stage.addEventListener('pointerdown',pointerDown);
   stage.addEventListener('pointermove',pointerMove);
   stage.addEventListener('pointerup',pointerUp);
@@ -421,7 +475,8 @@ export function bindSlideCanvas(stage,{getSlide,getSelected,onSelect,onCommit,on
   stage.addEventListener('lostpointercapture',pointerCancel);
   stage.addEventListener('keydown',keyDown);
   return ()=>{
-    cancel();
+    clearTimeout(hold);fingers.clear();cancel();
+    for(const [type,handler] of Object.entries(touchHandlers))stage.removeEventListener(type,handler);
     stage.removeEventListener('pointerdown',pointerDown);
     stage.removeEventListener('pointermove',pointerMove);
     stage.removeEventListener('pointerup',pointerUp);

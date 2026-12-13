@@ -1,5 +1,6 @@
 import http from 'node:http';
-import { readFile,realpath,stat } from 'node:fs/promises';
+import { serveStatic } from './static.mjs';
+import { realpath,stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { networkInterfaces } from 'node:os';
@@ -40,14 +41,11 @@ const server=http.createServer(async(req,res)=>{
     if(relative.startsWith('..')||path.isAbsolute(relative)){fail(403,'Доступ заборонено');return;}
     const pyodide=relative.startsWith(pyodidePath);
     if(pyodideRequest&&!pyodide){fail(403,'Доступ заборонено');return;}
-    if(!(await stat(target)).isFile()){fail(404,'Не знайдено');return;}
+    const info=await stat(target);
+    if(!info.isFile()){fail(404,'Не знайдено');return;}
     const type=mime[path.extname(target)];
     if(!type){fail(403,'Доступ заборонено');return;}
-    const bytes=await readFile(target);
-    const cache=pyodide?'public, max-age=31536000, immutable':'no-cache';
-    res.writeHead(200,{'Content-Type':type,'Content-Length':bytes.length,'Cache-Control':cache,'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
-      ...(pyodide?{'Access-Control-Allow-Origin':'*'}:{})});
-    res.end(req.method==='HEAD'?undefined:bytes);
+    await serveStatic(req,res,target,info,type,pyodide);
   }catch(error){fail(error.code==='ENOENT'?404:400,'Файл недоступний');}
 });
 server.on('error',error=>{

@@ -2,7 +2,7 @@ import { el } from '../components/ui.js';
 import { library } from '../modules/office/shared.js';
 
 const workerURL=new URL('../../presentation-offline-sw.js',import.meta.url);
-const dismissedKey='presentation-offline:ready-dismissed:'+workerURL.pathname;
+
 let tabReady;
 function loadInThisTab(report){
   if(tabReady)return tabReady;
@@ -63,21 +63,12 @@ function prepareCache(report){
   });
 }
 
-export function mountPresentationOffline(host,filesystem){
+export function mountPresentationOffline(host,filesystem,onReady){
   const status=el('span',{'aria-live':'polite'},'Готуємо презентації без інтернету…');
   const bar=el('progress',{max:100,value:0,'aria-label':'Підготовка презентацій до роботи без Wi-Fi'});
   const percentage=el('strong',{'aria-hidden':'true'},'0%');
   const refresh=el('button',{type:'button',hidden:true,onClick:run},'Повторити підготовку');
-  const dismiss=el('button',{type:'button',className:'ppt-offline-dismiss',hidden:true,
-    'aria-label':'Закрити повідомлення про офлайн-доступ',onClick:()=>{
-      if(block.dataset.offlineState==='cached'){
-        try{localStorage.setItem(dismissedKey,'1');}catch{}
-      }
-      const restoreFocus=block.contains(document.activeElement);
-      block.hidden=true;
-      if(restoreFocus)host.querySelector('.ppt-editor-canvas')?.focus({preventScroll:true});
-    }},'×');
-  const block=el('div',{className:'ppt-offline','data-offline-state':'loading'},status,bar,percentage,refresh,dismiss);
+  const block=el('div',{className:'ppt-offline','data-offline-state':'loading'},status,bar,percentage,refresh);
   host.prepend(block);
   let revision=0;
 
@@ -90,7 +81,7 @@ export function mountPresentationOffline(host,filesystem){
       value=Math.max(value,percent);
       bar.value=value;percentage.textContent=value+'%';
     };
-    block.hidden=false;dismiss.hidden=true;
+    block.hidden=false;
     block.dataset.offlineState='loading';bar.value=0;percentage.textContent='0%';refresh.hidden=true;
     status.textContent='Готуємо презентації без інтернету…';
     report(5);
@@ -108,10 +99,8 @@ export function mountPresentationOffline(host,filesystem){
       status.textContent=mode==='cached'
         ?'Можна вимкнути Wi‑Fi. Презентації доступні й після перезавантаження сторінки.'
         :'Можна вимкнути Wi‑Fi для цієї вкладки. Не закривай і не оновлюй її.';
-      dismiss.hidden=false;
-      if(mode==='cached'){
-        try{block.hidden=localStorage.getItem(dismissedKey)==='1';}catch{}
-      }
+      block.hidden=true;
+      onReady(mode,status.textContent);
     }catch{
       if(!active())return;
       block.dataset.offlineState='error';refresh.hidden=false;

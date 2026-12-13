@@ -1,4 +1,5 @@
-import { el,button } from '../office/shared.js';
+import { button,decorate } from './controls.js';
+import { el } from '../office/shared.js';
 
 const chartTypes={bar:'Стовпчаста',line:'Лінійна',pie:'Кругова'};
 const palette=['#3975da','#ee9363','#41a48c','#9270ca','#e3b34a','#cf7295','#4a9da8','#7384a6'];
@@ -167,7 +168,7 @@ export function editChart({host,initial=null,onSubmit,notify}){
     rows.push({label:`Категорія ${rows.length+1}`,value:'0',color:palette[rows.length]});
     renderRows();updatePreview();
   });
-  const submit=el('button',{type:'submit',className:'ppt-primary'},initial?'Застосувати':'Додати діаграму');
+  const submit=decorate(el('button',{type:'submit',className:'ppt-primary'},initial?'Застосувати':'Додати діаграму'));
 
   function config(){
     return {type:type.value,title:title.value,labels:rows.map(row=>row.label),colors:rows.map(row=>row.color),values:rows.map(row=>{
@@ -213,7 +214,7 @@ export function editChart({host,initial=null,onSubmit,notify}){
     }catch(problem){
       if(!closed){error.textContent=problem.message||'Не вдалося додати діаграму.';error.hidden=false;}
     }finally{
-      busy=false;submit.disabled=false;submit.textContent=initial?'Застосувати':'Додати діаграму';
+      busy=false;submit.disabled=false;decorate(submit,initial?'Застосувати':'Додати діаграму');
     }
   }},el('div',{className:'ppt-dialog-content'},
     el('div',{className:'ppt-field-grid'},field('Тип',type),field('Назва',title)),preview,data,add,error),

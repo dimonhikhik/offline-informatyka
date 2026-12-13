@@ -1,5 +1,7 @@
 import { mountPresentationOffline } from '../../app/presentation-offline.js';
-import { office,el,button,cleanName,clamp } from '../office/shared.js';
+import { button,decorate,icon } from './controls.js';
+import { commandSearch } from './search.js';
+import { office,el,cleanName,clamp } from '../office/shared.js';
 import { blank,read,slide,object,imageData,toPptx,safeLink,SLIDE_TRANSITIONS,SLIDE_ASPECTS,SLIDE_FONTS,SLIDE_LAYOUTS,SLIDE_THEMES,
   ANIMATION_EFFECTS,ANIMATION_TRIGGERS,animationFor,orderedAnimations } from './model.js';
 import { bindSlideCanvas,objectLabel,renderSlide } from './canvas.js';
@@ -15,7 +17,7 @@ import { clearRunOverrides } from './rich-text.js';
 const slideLimit=50,objectLimit=50,maxProjectBytes=18*1024*1024;
 const shapeLabels={rect:'Прямокутник',roundRect:'Заокруглений',ellipse:'Еліпс',triangle:'Трикутник',diamond:'Ромб',arrow:'Стрілка',line:'Лінія',star:'Зірка'};
 const transitions=Object.entries(SLIDE_TRANSITIONS);
-const panelLabels={home:'Основна',slides:'Слайди',insert:'Вставлення',design:'Дизайн',transitions:'Переходи',show:'Показ',object:'Властивості об’єкта',layers:'Шари',animation:'Анімація',view:'Вигляд',review:'Рецензування',background:'Тло'};
+const panelLabels={quick:'Об’єкт',effects:'Ефекти',more:'Ще',arrange:'Упорядкувати',shapes:'Фігури',paragraph:'Абзац',home:'Основна',slides:'Слайди',insert:'Вставлення',design:'Дизайн',transitions:'Переходи',show:'Показ',object:'Властивості об’єкта',layers:'Шари',animation:'Анімація',view:'Вигляд',review:'Рецензування',background:'Тло'};
 const field=(label,control)=>el('label',{className:'ppt-field'},el('span',{},label),control);
 const select=(value,options,onChange)=>el('select',{onChange:event=>onChange(event.target.value)},
   ...options.map(([id,label])=>el('option',{value:id,selected:String(id)===String(value)},label)));
@@ -27,7 +29,13 @@ const commands=(...children)=>el('div',{className:'ppt-commands'},...children);
 
 export function mount(root,context){
   const app=office(root,context,{id:'powerpoint',label:'Презентації',blank,read,ext:'.slides.json',accept:'.slides.json,.pptx'});
-  mountPresentationOffline(app.host,context.filesystem);
+  const phone=matchMedia('(max-width: 760px), (max-width: 1000px) and (pointer: coarse)');
+  const offline=button('',()=>openForm(offline.textContent,el('p',{},offline.title)),{className:'ppt-ready',hidden:true});
+  mountPresentationOffline(app.host,context.filesystem,(mode,message)=>{
+    const cached=mode==='cached';
+    offline.replaceChildren(icon(cached?'HardDrive':'WifiOff'),cached?'Офлайн-копія':'Офлайн у вкладці');
+    offline.hidden=false;offline.title=message;offline.setAttribute('aria-label',offline.textContent+'. '+message);
+  });
   let active=0,selected=-1,opened=null,inspector='style',clipboard=null,snap=true,themeScope='deck',layerSelection=new Set(),closeShow;
   const dialogs=new Set(),thumbnails=new Map(),panelButtons=new Map();
   let filmOrder=[],pendingImageSlide=null,revealResume=false;
@@ -46,7 +54,7 @@ export function mount(root,context){
   const filmInstructions=el('span',{className:'ppt-film-status',id:'ppt-film-instructions'},
     'Перетягни ручку або натисни клавішу зі стрілкою, щоб перемістити слайд.');
   const filmRow=el('div',{className:'ppt-film-row'},film,
-    button('+',()=>addSlide('heading'),{className:'ppt-new-slide','aria-label':'Додати слайд','aria-keyshortcuts':'Control+M Meta+M'}));
+    button('Слайд',()=>addSlide('heading'),{className:'ppt-new-slide',title:'Додати слайд (Ctrl+M)','aria-label':'Додати слайд','aria-keyshortcuts':'Control+M Meta+M'}));
   const canvas=el('div',{className:'slide-canvas ppt-editor-canvas',tabindex:0,'aria-label':'Полотно поточного слайда'});
   const workspace=el('div',{className:'slide-workspace ppt-workspace'},canvas);
   const notesEditor=el('textarea',{className:'ppt-notes-editor',rows:1,maxlength:8000,
@@ -67,14 +75,15 @@ export function mount(root,context){
   workspace.append(rulerX,rulerY);
   const contextBar=el('div',{className:'ppt-context',hidden:true});
   const slideCount=el('span',{className:'ppt-slide-count','aria-live':'polite'});
-  const zoomValue=button('100%',()=>setZoom(100),{'aria-label':'Масштаб 100%'});
-  const notesToggle=button('☷',()=>displayToggle('notes'),{title:'Нотатки під слайдом','aria-label':'Нотатки під слайдом','aria-pressed':'false'});
+  const zoomValue=button('',()=>setZoom(100),{'aria-label':'Масштаб 100%'});
+  zoomValue.textContent='100%';
+  const notesToggle=button('Нотатки',()=>displayToggle('notes'),{title:'Нотатки під слайдом','aria-label':'Нотатки під слайдом','aria-pressed':'false'});
   const viewbar=el('div',{className:'ppt-viewbar'},slideCount,
     notesToggle,
-    button('▦',()=>toggleSorter(),{title:'Огляд слайдів','aria-label':'Огляд слайдів'}),
+    button('Огляд',()=>toggleSorter(),{title:'Огляд слайдів','aria-label':'Огляд слайдів'}),
     button('−',()=>setZoom(zoom-25),{'aria-label':'Зменшити масштаб'}),zoomValue,
     button('+',()=>setZoom(zoom+25),{'aria-label':'Збільшити масштаб'}),
-    button('▷',()=>present(active),{className:'ppt-quick-show','aria-label':'Показ із поточного слайда'}));
+    button('Показ',()=>present(active),{className:'ppt-quick-show','aria-label':'Показ із поточного слайда'}));
   const panelTitle=el('strong',{id:'ppt-drawer-title',tabindex:-1});
   const panelBody=el('div',{className:'ppt-drawer-content'});
   const drawer=el('section',{id:'ppt-drawer',className:'ppt-drawer','aria-labelledby':'ppt-drawer-title',hidden:true},
@@ -85,39 +94,67 @@ export function mount(root,context){
     title:'Згорнути стрічку','aria-label':'Згорнути стрічку','aria-controls':ribbon.id,'aria-expanded':'true'});
   const top=app.host.querySelector('.office-top');
   top.querySelector(':scope > strong').remove();
-  top.prepend(app.menu);
-  const editTop=button('▷',()=>present(active),{title:'Показ з поточного слайда','aria-label':'Швидкий показ'});
-  top.append(ribbonToggle,editTop);
+  const nameInput=top.querySelector('input[aria-label="Назва роботи"]');
+  const back=top.querySelector('a');
+  back.replaceChildren(icon('ArrowLeft'));back.title='До каталогу';
+  nameInput.before(app.menu);
+  for(const [label,glyph] of [['Скасувати','Undo2'],['Повторити','Redo2']]){
+    const control=top.querySelector('button[aria-label="'+label+'"]');
+    control.replaceChildren(icon(glyph));
+  }
+  const editTop=button('Показ',()=>present(active),{title:'Показ з поточного слайда (Shift+F5)',className:'ppt-start','aria-label':'Показ'});
+  const slidePicker=button('',()=>{closePanel();toggleSorter();},{'aria-label':'Огляд слайдів'});
+  const previous=button('‹',()=>selectSlide(active-1),{'aria-label':'Попередній слайд'});
+  const next=button('›',()=>selectSlide(active+1),{'aria-label':'Наступний слайд'});
+  nameInput.after(el('div',{className:'ppt-landscape-slides'},previous,slidePicker,next));
+  top.append(editTop);
   app.host.insertBefore(viewbar,app.host.querySelector('.office-status'));
   const importNote=button('Деталі імпорту',showImportWarnings,{className:'ppt-import-note',hidden:true});
   app.tools.classList.add('ppt-dock');
   app.tools.setAttribute('role','group');
   app.tools.setAttribute('aria-label','Інструменти презентації');
   let panelOpener=null;
-  drawer.prepend(el('div',{className:'ppt-inspector-tabs','aria-label':'Бічні параметри'},
-    ...[['design','Дизайн'],['background','Тло'],['transitions','Перехід']].map(([key,label])=>
-      button(label,()=>openPanel(key),{'data-inspector-tab':key}))));
-  for(const key of ['home','insert','design','transitions','animation','review','view']){
-    const tab=button(panelLabels[key],event=>{
-      ribbonTab=key;
-      if(phone.matches){togglePanel(key,event.currentTarget,event.detail===0);return;}
-      setRibbonCollapsed(false);
-      renderRibbon();
-      if(['design','transitions','animation','review'].includes(key))openPanel(key);
-    },{'aria-controls':'ppt-drawer','aria-expanded':'false','aria-pressed':'false'});
-    panelButtons.set(key,tab);
-    app.tools.append(tab);
+  const desktopTabs=['home','insert','design','transitions','animation','review','view'];
+  const mobileTabs=['home','insert','design','effects','more'];
+  const searchButton=button('Усі команди',findCommand,{className:'ppt-search-open',title:'Усі команди (Ctrl+K)','aria-keyshortcuts':'Control+k Meta+k'});
+  function placeTabs(){
+    panelButtons.clear();
+    app.tools.replaceChildren();
+    for(const key of phone.matches?mobileTabs:desktopTabs){
+      const tab=button(panelLabels[key],event=>{
+        if(phone.matches){togglePanel(key,event.currentTarget,event.detail===0);return;}
+        ribbonTab=key;
+        setRibbonCollapsed(false);
+        if(opened&&opened!==key)closePanel();
+        if(['design','transitions','animation','review'].includes(key))openPanel(key,event.currentTarget);
+        renderRibbon();
+      },{'aria-controls':phone.matches?'ppt-drawer':ribbon.id,'aria-pressed':'false',title:panelLabels[key]});
+      panelButtons.set(key,tab);
+      app.tools.append(tab);
+    }
+    if(!phone.matches)app.tools.append(searchButton,ribbonToggle);
   }
   const saveLabel=app.host.querySelector('.office-status');
-  top.insertBefore(saveLabel,editTop);
+  const saveInfo=()=>openForm('Автозбереження',el('p',{},saveLabel.textContent+'. Робота зберігається у «Моїх файлах» цього браузера. Для перенесення на інший пристрій вибери «Файл → Завантажити проєкт».'));
+  const saveButton=button('',saveInfo,{className:'ppt-save-info',title:'Стан збереження'});
+  saveButton.append(saveLabel);
+  nameInput.after(el('div',{className:'ppt-health'},saveButton,offline));
   const zoomRange=el('input',{type:'range',min:50,max:250,step:5,value:100,'aria-label':'Масштаб слайда',
     onInput:event=>setZoom(Number(event.currentTarget.value),false)});
   viewbar.insertBefore(zoomRange,viewbar.lastChild);
-  filmRow.querySelector('.ppt-new-slide').textContent='+ Додати слайд';
+
   filmRow.append(button('⌄',()=>openPanel('slides'),{className:'ppt-layout-toggle','aria-label':'Макети слайдів'}));
   app.menu.querySelector(':scope > div').append(
     button('Експорт PowerPoint (.pptx)',exportPptx),
-    button('Друк / PDF',()=>app.run(()=>printSlides(app.state))),importNote);
+    button('Друк / PDF',()=>app.run(()=>printSlides(app.state))),importNote,
+    button('Усі команди',findCommand));
+  for(const node of app.menu.querySelectorAll('summary,button'))if(!node.querySelector('svg'))decorate(node);
+  app.host.addEventListener('pointerdown',event=>{
+    if(app.menu.open&&!app.menu.contains(event.target))app.menu.open=false;
+  });
+  app.menu.addEventListener('keydown',event=>{
+    if(event.key==='Escape'){event.preventDefault();app.menu.open=false;app.menu.querySelector('summary').focus();}
+  });
 
   function hasRoom(extras=0){
     if(new Blob([JSON.stringify(app.state)]).size+extras<=maxProjectBytes)return true;
@@ -191,7 +228,7 @@ export function mount(root,context){
       }
       current().objects.push(next);selected=current().objects.length-1;layerSelection.clear();
     });
-    if(phone.matches)closePanel();
+    if(phone.matches||opened==='shapes')closePanel();
     return true;
   }
   function insertShape(type){
@@ -214,11 +251,13 @@ export function mount(root,context){
     next.y=clamp(next.y+24,0,540-next.h);
     return next;
   }
-  function copyObject(){
+  function cutObjects(){copyObject(false);deleteSelection();}
+  function duplicateObjects(){copyObject(false);pasteObjects();}
+  function copyObject(announce=true){
     if(!item())return;
     textEditor?.commit();
     clipboard=selection().map(index=>structuredClone(current().objects[index]));renderPanel();renderRibbon();
-    app.notify(clipboard.length>1?'Об’єкти скопійовано.':'Об’єкт скопійовано.');
+    if(announce)app.notify(clipboard.length>1?'Об’єкти скопійовано.':'Об’єкт скопійовано.');
   }
   function pasteObjects(){
     if(!clipboard?.length)return;
@@ -252,6 +291,7 @@ export function mount(root,context){
     if(index<0){selected=-1;layerSelection.clear();renderSelection();return;}
     const target=current().objects[index];
     if(!target)return;
+    if(!phone.matches&&ribbonTab==='insert'&&target.type==='text'&&!opened)ribbonTab='home';
     const indexes=target.group?current().objects.flatMap((o,i)=>o.group===target.group?[i]:[]):[index];
     if(event?.shiftKey||event?.ctrlKey||event?.metaKey){
       if(!layerSelection.size&&selected>=0)layerSelection.add(selected);
@@ -296,7 +336,7 @@ export function mount(root,context){
   }
   function setRibbonCollapsed(collapsed){
     ribbon.hidden=collapsed;
-    ribbonToggle.textContent=collapsed?'⌄':'⌃';
+    ribbonToggle.replaceChildren(icon(collapsed?'ChevronDown':'ChevronUp'));
     ribbonToggle.title=collapsed?'Розгорнути стрічку':'Згорнути стрічку';
     ribbonToggle.setAttribute('aria-label',ribbonToggle.title);
     ribbonToggle.setAttribute('aria-expanded',String(!collapsed));
@@ -305,6 +345,7 @@ export function mount(root,context){
     if(current().objects[index]?.type!=='text')return;
     textEditor?.commit();if(phone.matches)closePanel();
     if(sorter)toggleSorter();
+    if(!phone.matches)setRibbonCollapsed(false);
     selected=index;layerSelection.clear();renderSelection();textDraft=false;
     ribbonTab='home';textEditor.start(index);app.host.classList.add('ppt-text-editing');renderContext();renderRibbon();
   }
@@ -317,7 +358,7 @@ export function mount(root,context){
     const dialog=openForm(emoji?'Emoji':'Символи',el('div',{className:'ppt-symbol-grid'},...symbols.map(symbol=>
       button(symbol,()=>{
         if(addObject({...object(),text:symbol,x:350,y:170,w:260,h:190,size:110,align:'center'}))dialog.close();
-      },{'aria-label':'Символ '+symbol}))),null);
+      },{'aria-label':'Символ '+symbol,className:'ppt-symbol'}))),null);
   }
   function insertWordArt(){
     const text=el('input',{maxlength:160,'aria-label':'Текст WordArt',placeholder:'Наприклад: Інформатика'});
@@ -464,7 +505,7 @@ export function mount(root,context){
       catch(problem){error.hidden=false;error.textContent=problem.message;}
     }},el('div',{className:'ppt-dialog-content'},content,error),
     el('div',{className:'ppt-dialog-actions'},apply?
-      [button('Скасувати',()=>dialog.close()),el('button',{type:'submit',className:'ppt-primary'},applyLabel)]:
+      [button('Скасувати',()=>dialog.close()),decorate(el('button',{type:'submit',className:'ppt-primary'},applyLabel))]:
       button('Закрити',()=>dialog.close(),{className:'ppt-primary'})));
     const dialog=el('dialog',{className:'office-dialog ppt-dialog','aria-label':title},
       el('header',{className:'ppt-dialog-heading'},el('h2',{},title),button('✕',()=>dialog.close(),{'aria-label':'Закрити',autofocus:!focus})),form);
@@ -671,7 +712,20 @@ export function mount(root,context){
       app.notify('Тему додано до цієї презентації.');
     },'Зберегти тему',title);
   }
+  const panelLink=key=>button(panelLabels[key],()=>openPanel(key));
   const panels={
+    quick(){
+      if(!item())return panels.object();
+      return [commands(button('Редагувати',()=>editSelected()),panelLink('object'),panelLink('arrange'),
+        button('Копіювати',copyObject),button('Дублювати',()=>{duplicateObjects();closePanel();}),
+        button('Видалити',()=>{deleteSelection();closePanel();},{className:'danger'}),
+        panelLink('layers'),panelLink('animation'),button('Додати посилання',editLink))];
+    },
+    effects(){return [commands(panelLink('transitions'),panelLink('animation'),panelLink('show'))];},
+    more(){return [commands(button('Усі команди',findCommand),panelLink('review'),panelLink('view'),
+      panelLink('slides'),panelLink('layers'),panelLink('show'),panelLink('object'),panelLink('background'),button('Нотатки доповідача',editNotes))];},
+    arrange(){return [commands(...arrangeButtons(),panelLink('layers'),panelLink('object'))];},
+    paragraph(){return [commands(...paragraphButtons())];},
     background(){
       return [section('Тло слайда',field('Колір тла',color(current().background,value=>changeSlide(s=>s.background=value))),
         button('Застосувати тло до всіх',()=>{const value=current().background;app.change(()=>app.state.slides.forEach(s=>s.background=value));}))];
@@ -692,7 +746,8 @@ export function mount(root,context){
         commands(button('Новий слайд',()=>addSlide('heading'),{className:'ppt-primary'}),
           button('Макети слайдів',()=>openPanel('slides')),
           button('Копіювати',copyObject,{disabled:!item()}),button('Вставити',pasteObjects,{disabled:!clipboard}),
-          button('Дублювати',()=>{copyObject();pasteObjects();},{disabled:!item()}),
+          button('Вирізати',cutObjects,{disabled:!item()}),panelLink('arrange'),
+          button('Дублювати',duplicateObjects,{disabled:!item()}),
           button('Видалити',deleteSelection,{disabled:!item()})),
         item()?section('Текст і оформлення',...styleControls(item())):null,
         section('Об’єкти',commands(button('Шари та вибір',()=>openPanel('layers')),
@@ -720,7 +775,7 @@ export function mount(root,context){
         button('Знайти й замінити',findText)
       ];
     },
-    insert(){
+    shapes(){
       const shapeButtons=Object.entries(shapeLabels).map(([type,label])=>{
         const shape={...object(type),x:110,y:90,w:740,h:360,fill:'#e78b68',stroke:'#53302b',strokeWidth:5};
         const tile=el('span',{className:'slide-canvas ppt-shape-preview','aria-hidden':'true'});
@@ -728,14 +783,14 @@ export function mount(root,context){
         const control=button('',()=>insertShape(type),{className:'ppt-layout-card'});
         control.append(tile,el('span',{},label));return control;
       });
-      return [
-        commands(button('Текст',insertText),button('Фото',insertImage),button('Таблиця',()=>editTable(object('table'),true)),
-          button('Діаграма',()=>chartDialog()),button('Символи',()=>insertSymbol()),button('Emoji',()=>insertSymbol(true)),
-          button('WordArt',insertWordArt),button('Формула',()=>insertFormula()),button('Аудіо',()=>insertMedia('audio')),
-          button('Відео',()=>insertMedia('video')),button('Бібліотека',insertFromLibrary),
-          button('Вставити копію',pasteObjects,{disabled:!clipboard}),button('Шари слайда',()=>openPanel('layers'))),
-        section('Фігури',el('div',{className:'ppt-shape-grid'},...shapeButtons))
-      ];
+      return [el('div',{className:'ppt-shape-grid'},...shapeButtons)];
+    },
+    insert(){
+      return [commands(button('Текст',insertText),button('Зображення',insertImage),panelLink('shapes'),
+        button('Таблиця',()=>editTable(object('table'),true)),button('Діаграма',()=>chartDialog()),button('Бібліотека',insertFromLibrary),
+        button('WordArt',insertWordArt),button('Формула',()=>insertFormula()),button('Символи',()=>insertSymbol()),
+        button('Emoji',()=>insertSymbol(true)),button('Аудіо',()=>insertMedia('audio')),button('Відео',()=>insertMedia('video')),
+        button('Лінія',()=>insertShape('line')),button('Вставити копію',pasteObjects,{disabled:!clipboard}),panelLink('layers'))];
     },
     design(){
       const themeTiles=Object.entries(themes()).map(([key,palette])=>{
@@ -747,6 +802,7 @@ export function mount(root,context){
       });
       const commonFont=select(deckTheme().font||'Arial',SLIDE_FONTS.map(font=>[font,font]),()=>{});
       return [
+        ...(phone.matches?[commands(panelLink('background'),button('Своя тема',createTheme),button('Розмір слайда',()=>designSection(2)))]:[]),
         section('Теми',field('Застосувати до',select(themeScope,[['deck','Усі слайди'],['slide','Поточний слайд']],value=>{themeScope=value;renderPanel();})),
           el('div',{className:'ppt-theme-grid'},...themeTiles),button('Створити тему зі слайда',createTheme)),
         section('Спільний шрифт',field('Шрифт презентації',commonFont),button('Застосувати шрифт до всіх',()=>app.change(()=>{
@@ -912,7 +968,7 @@ export function mount(root,context){
         button('На задній план',()=>shiftLayer(0),{disabled:selected===0}),
         button('На шар вище',()=>shiftLayer(selected+1),{disabled:selected===last}),
         button('На шар нижче',()=>shiftLayer(selected-1),{disabled:selected===0}),
-        button('Дублювати',()=>{copyObject();pasteObjects();}),button('Копіювати',copyObject),
+        button('Дублювати',duplicateObjects),button('Копіювати',copyObject),
         button('Видалити',()=>deleteObject(),{className:'danger'})))
     ];
   }
@@ -920,6 +976,7 @@ export function mount(root,context){
   function openPanel(key,opener=null,focus=false){
     textEditor?.commit();
     if(opener)panelOpener=opener;
+    drawer.dataset.panel=key;
     opened=key;drawer.hidden=false;app.host.classList.add('ppt-panel-open');panelBody.scrollTop=0;renderPanel();fitDrawer();
     if(focus)panelTitle.focus({preventScroll:true});
   }
@@ -951,75 +1008,114 @@ export function mount(root,context){
     return el('section',{className:'ppt-ribbon-group','aria-label':label},
       el('div',{className:'ppt-ribbon-actions'},...children),el('span',{className:'ppt-ribbon-caption'},label));
   }
-  function ribbonButton(icon,label,action,attrs={}){
-    const b=button('',action,{className:'ppt-ribbon-button',title:label,...attrs});
-    b.append(el('span',{className:'ppt-ribbon-glyph','aria-hidden':'true'},icon),el('span',{},label));
-    return b;
+  function designSection(index){
+    openPanel('design');
+    const section=panelBody.querySelectorAll('.ppt-section')[index];
+    section?.scrollIntoView({block:'nearest'});
+    section?.querySelector('select')?.focus({preventScroll:true});
   }
-  function renderRibbon(){
-    for(const [key,tab] of panelButtons)tab.setAttribute('aria-pressed',String(key===(phone.matches?opened:ribbonTab)));
-    if(phone.matches)return;
-    const before=ribbon.scrollLeft;
-    const b=ribbonButton,g=ribbonGroup,o=item(),entries=selection();
-    const open=key=>()=>openPanel(key);
-    const toggle=(icon,label,key,value)=>b(icon,label,()=>displayToggle(key),{'aria-pressed':String(value)});
-    const positions=axis=>['start','middle','end'].map((mode,index)=>
-      b(axis==='x'?['⇤','↔','⇥'][index]:['↑','↕','↓'][index],(axis==='x'?['Ліворуч','По центру','Праворуч']:['Вгорі','Посередині','Внизу'])[index],
-        ()=>{if(entries.length>1)arrangeSelection(axis,mode);else if(o){
-          const bound=axis==='x'?960:540,size=axis==='x'?o.w:o.h;
-          changeObject(target=>{target[axis]=mode==='start'?0:mode==='end'?bound-size:(bound-size)/2;});
-        }},{disabled:!o}));
-    const text=o?.type==='text';
-    const editorControls=text?[
-      textToolbar(o),...(!textEditor?.isEditing()?[
-        ...[['left','⇤','Ліворуч'],['center','≡','По центру'],['right','⇥','Праворуч'],['justify','☰','За шириною']].map(([align,icon,label])=>
-          b(icon,label,()=>changeObject(t=>t.align=align),{'aria-pressed':String(o.align===align)})),
-        ...[['bullet','•','Маркери'],['number','1.','Нумерація']].map(([kind,icon,label])=>
-          b(icon,label,()=>changeObject(t=>t.bullets=t.bullets===kind?'none':kind),{'aria-pressed':String(o.bullets===kind)}))]:[])
-    ]:[el('span',{className:'ppt-ribbon-hint'},'Вибери текст на слайді')];
+  function ribbonButton(label,action,attrs={}){
+    const node=button(label,action,{className:'ppt-ribbon-button',title:label,'aria-label':label,...attrs});
+    const caption=el('span',{},label);
+    node.lastChild.replaceWith(caption);
+    return node;
+  }
+  function arrangeButtons(){
+    const entries=selection();
+    const positions=(axis,labels)=>labels.map((label,index)=>button(label,()=>{
+      const mode=['start','middle','end'][index];
+      if(entries.length>1)arrangeSelection(axis,mode);
+      else if(item()){
+        const bound=axis==='x'?960:540,size=axis==='x'?item().w:item().h;
+        changeObject(target=>{target[axis]=mode==='start'?0:mode==='end'?bound-size:(bound-size)/2;});
+      }
+    },{disabled:!item()}));
+    return [...positions('x',['Вліво','По центру','Вправо']),...positions('y',['Вгорі','Посередині','Внизу']),
+      button('Групувати',groupObjects,{disabled:entries.length<2}),
+      button('Розгрупувати',ungroupObjects,{disabled:!entries.some(i=>current().objects[i].group)}),
+      button('Рівень',()=>{inspector='position';openPanel('object');},{disabled:!item()})];
+  }
+  function paragraphButtons(){
+    const o=item(),disabled=o?.type!=='text';
+    return [
+      ...[['left','Ліворуч'],['center','По центру'],['right','Праворуч'],['justify','За шириною']].map(([align,label])=>
+        ribbonButton(label,()=>changeObject(t=>t.align=align),{disabled,'aria-pressed':String(o?.align===align)})),
+      ...[['bullet','Маркери'],['number','Нумерація']].map(([kind,label])=>
+        ribbonButton(label,()=>changeObject(t=>t.bullets=t.bullets===kind?'none':kind),{disabled,'aria-pressed':String(o?.bullets===kind)}))
+    ];
+  }
+  function ribbonGroups(tab){
+    const b=ribbonButton,g=ribbonGroup,o=item();
+    const open=key=>event=>openPanel(key,event.currentTarget,event.detail===0);
+    const toggle=(label,key,value)=>b(label,()=>displayToggle(key),{'aria-pressed':String(value)});
     const all={
       home:()=>[
-        g('Буфер обміну',b('▤','Вставити',pasteObjects,{disabled:!clipboard?.length}),b('✂','Вирізати',()=>{copyObject();deleteSelection();},{disabled:!o}),
-          b('▣','Копіювати',copyObject,{disabled:!o}),b('⊞','Дублювати об’єкт',()=>{copyObject();pasteObjects();},{disabled:!o})),
-        g('Слайди',b('＋','Новий слайд',()=>addSlide('heading')),b('▥','Макети',open('slides')),
-          b('▣','Дублювати слайд',duplicateSlide),b('×','Видалити слайд',deleteSlide,{disabled:app.state.slides.length<2}),b('▷','Показ',()=>present(active))),
-        g('Шрифт і абзац',...editorControls),
-        g('Редагування',b('⌕','Пошук',findText),b('▱','Шари',open('layers')),b('◇','Групувати',groupObjects,{disabled:entries.length<2}),
-          b('◈','Розгрупувати',ungroupObjects,{disabled:!entries.some(i=>current().objects[i].group)})),
-        g('Вирівнювання',...positions('x'),...positions('y'),b('↥','Рівень',open('object'),{disabled:!o}))
+        g('Буфер обміну',b('Вставити',pasteObjects,{disabled:!clipboard?.length}),b('Вирізати',cutObjects,{disabled:!o}),
+          b('Копіювати',copyObject,{disabled:!o}),b('Дублювати об’єкт',duplicateObjects,{disabled:!o})),
+        g('Слайди',b('Новий слайд',()=>addSlide('heading')),b('Макети',open('slides')),
+          b('Дублювати слайд',duplicateSlide),b('Видалити слайд',deleteSlide,{disabled:app.state.slides.length<2})),
+        ...(o?.type==='text'?[g('Шрифт',textToolbar(o)),
+          ...(!textEditor?.isEditing()?[g('Абзац',...paragraphButtons(),b('Абзац',open('paragraph')))]:[])]:
+          [g('Вставлення',b('Текст',insertText),b('Зображення',insertImage),b('Фігура',open('shapes')))]),
+        g('Упорядкування',b('Упорядкувати',open('arrange')),b('Шари',open('layers'))),
+        g('Редагування',b('Пошук',findText))
       ],
       insert:()=>[
-        g('Текст',b('T','Текст',insertText),b('𝓐','WordArt',insertWordArt),b('∑','Формула',()=>insertFormula()),
-          b('☺','Emoji',()=>insertSymbol(true)),b('Ω','Символ',()=>insertSymbol(false))),
-        g('Ілюстрації',b('▧','Зображення',insertImage),b('◇','Фігура',open('insert')),b('╱','Лінія',()=>insertShape('line')),
-          b('▥','Діаграма',()=>chartDialog()),b('▦','Таблиця',()=>editTable(object('table'),true))),
-        g('Мультимедіа',b('♫','Аудіо',()=>insertMedia('audio')),b('▷','Відео',()=>insertMedia('video')),b('❖','Бібліотека',insertFromLibrary))
+        g('Текст',b('Текст',insertText),b('WordArt',insertWordArt),b('Формула',()=>insertFormula()),
+          b('Emoji',()=>insertSymbol(true)),b('Символ',()=>insertSymbol(false))),
+        g('Ілюстрації',b('Зображення',insertImage),b('Фігура',open('shapes')),b('Лінія',()=>insertShape('line')),
+          b('Діаграма',()=>chartDialog()),b('Таблиця',()=>editTable(object('table'),true))),
+        g('Мультимедіа',b('Аудіо',()=>insertMedia('audio')),b('Відео',()=>insertMedia('video')),b('Бібліотека',insertFromLibrary))
       ],
       design:()=>[
-        g('Теми',...Object.entries(SLIDE_THEMES).slice(0,8).map(([key,palette])=>b('Aa',palette.label,()=>setTheme(key),{style:'--ppt-theme-chip:'+palette.accent}))),
-        g('Слайд',b('▧','Тло',open('background')),b('▭','Розмір слайда',open('design')),b('＋','Своя тема',createTheme))],
-      transitions:()=>[g('Ефекти',...transitions.map(([key,label])=>b('⇄',label,()=>changeSlide(s=>s.transition=key),{'aria-pressed':String(current().transition===key)})),
-        b('⏱','Автоперехід',open('transitions')))],
-      animation:()=>[g('Поява',...Object.entries(ANIMATION_EFFECTS).map(([key,label])=>b('✧',label,()=>setAnimation({effect:key}),{disabled:!o})),
-        b('▷','Переглянути',event=>previewAnimations(event.currentTarget)),b('☷','Порядок',open('animation')))],
-      review:()=>[g('Рецензування',b('☏','Додати коментар',()=>editComment()),b('☷','Коментарі',open('review')),
-        b('×','Очистити коментарі',clearComments,{disabled:!app.state.slides.some(s=>s.comments?.length)}),b('⌕','Знайти й замінити',findText))],
-      view:()=>[g('Показ',b('▷','З початку',()=>present(0)),b('▷','З поточного',()=>present(active)),b('▦','Огляд слайдів',toggleSorter,{'aria-pressed':String(sorter)})),
-        g('Полотно',toggle('▦','Сітка','grid',grid),toggle('▥','Лінійки','ruler',ruler),toggle('☷','Нотатки','notes',notesVisible),
-          b('−','Зменшити',()=>setZoom(zoom-25)),b('＋','Збільшити',()=>setZoom(zoom+25)),b('◫','100%',()=>setZoom(100)))]
+        g('Теми',b('Теми',open('design')),b('Своя тема',createTheme),b('Шрифт',()=>designSection(1))),
+        g('Слайд',b('Тло',open('background')),b('Розмір слайда',()=>designSection(2)))],
+      transitions:()=>[g('Ефекти',...transitions.map(([key,label])=>b(label,()=>changeSlide(s=>s.transition=key),{'aria-pressed':String(current().transition===key)})),
+        b('Автоперехід',open('transitions')))],
+      animation:()=>[g('Поява',...Object.entries(ANIMATION_EFFECTS).map(([key,label])=>b(label,()=>setAnimation({effect:key}),{disabled:!o,'aria-pressed':String(animationFor(o?.animation).effect===key)})),
+        b('Переглянути',event=>previewAnimations(event.currentTarget)),b('Порядок',open('animation')))],
+      review:()=>[g('Рецензування',b('Додати коментар',()=>editComment()),b('Коментарі',open('review')),
+        b('Очистити коментарі',clearComments,{disabled:!app.state.slides.some(s=>s.comments?.length)}),b('Знайти й замінити',findText))],
+      view:()=>[g('Показ',b('З початку',()=>present(0)),b('З поточного',()=>present(active)),b('Огляд слайдів',toggleSorter,{'aria-pressed':String(sorter)})),
+        g('Полотно',toggle('Сітка','grid',grid),toggle('Лінійки','ruler',ruler),toggle('Нотатки','notes',notesVisible),
+          b('Зменшити',()=>setZoom(zoom-25)),b('Збільшити',()=>setZoom(zoom+25)),b('100%',()=>setZoom(100)))]
     };
-    ribbon.replaceChildren(...all[ribbonTab]());
-    ribbon.scrollLeft=before;
+    return all[tab]();
+  }
+  function findCommand(){
+    textEditor?.commit();
+    if(opened)closePanel();
+    const groups=desktopTabs.map(key=>[panelLabels[key],ribbonGroups(key).flatMap(group=>[...group.querySelectorAll('button')])]);
+    groups.push(['Файл',app.menu.querySelectorAll('button')],['Основна · Упорядкувати',arrangeButtons()],
+      ['Слайди',[button('Додати слайд',()=>addSlide('heading')),button('Назва слайда',editTitle),panelLink('slides'),
+        button('Приховати в показі',()=>changeSlide(s=>s.hidden=!s.hidden))]],
+      ['Вставлення · Фігури',Object.entries(shapeLabels).filter(([type])=>type!=='line')
+        .map(([type,label])=>button(label,()=>insertShape(type)))],
+      ['Об’єкти',[panelLink('object'),panelLink('layers'),panelLink('paragraph'),button('Додати посилання',editLink,{disabled:!item()})]],
+      ['Вигляд',[button('Нотатки доповідача',editNotes),panelLink('show')]]);
+    if(item()){
+      groups.push(['Властивості об’єкта',[button('Редагувати',()=>editSelected()),button('Видалити',deleteSelection),
+        button('Розташування',()=>{inspector='position';openPanel('object');}),
+        button('Стиль',()=>{inspector='style';openPanel('object');})]]);
+    }
+    commandSearch(openForm,groups);
+  }
+  function renderRibbon(){
+    if(phone.matches)return;
+    for(const [key,tab] of panelButtons)tab.setAttribute('aria-pressed',String(key===ribbonTab));
+    ribbon.dataset.tab=ribbonTab;
+    ribbon.replaceChildren(...ribbonGroups(ribbonTab));
   }
   function renderPanel(){
+    const group={animation:'effects',transitions:'effects',shapes:'insert',background:'design',arrange:'home',paragraph:'home',quick:'home'};
+    const currentTab=phone.matches?(group[opened]||(mobileTabs.includes(opened)?opened:opened?'more':null)):ribbonTab;
     for(const [key,tab] of panelButtons){
-      tab.setAttribute('aria-expanded',String(key===opened));
-      tab.setAttribute('aria-pressed',String(key===(phone.matches?opened:ribbonTab)));
+      if(phone.matches)tab.setAttribute('aria-expanded',String(key===currentTab));
+      tab.setAttribute('aria-pressed',String(key===currentTab));
     }
-    for(const tab of drawer.querySelectorAll('[data-inspector-tab]'))tab.setAttribute('aria-pressed',String(opened===tab.dataset.inspectorTab));
     contextBar.querySelector('[data-ppt-animate]')?.setAttribute('aria-expanded',String(opened==='animation'));
     if(!opened){panelBody.replaceChildren();return;}
-    panelTitle.textContent=panelLabels[opened];
+    panelTitle.textContent=panelLabels[opened];decorate(panelTitle);
     const before=panelBody.scrollTop;
     panelBody.replaceChildren(...panels[opened]().filter(Boolean));
     panelBody.scrollTop=before;
@@ -1028,7 +1124,13 @@ export function mount(root,context){
     renderSlide(canvas,current(),{aspect:aspect(),selected,selectedIndices:selection(),interactive:true});
   }
   function formatText(command,value){
-    if(textEditor?.isEditing())return textEditor.format(command,value);
+    if(textEditor?.isEditing()){
+      const applied=textEditor.format(command,value);
+      if(['bold','italic','underline'].includes(command)){
+        app.host.querySelectorAll('.ppt-font-'+command).forEach(node=>node.setAttribute('aria-pressed',String(document.queryCommandState(command))));
+      }
+      return applied;
+    }
     const keys={fontName:'font',fontSize:'size',foreColor:'color',bold:'bold',italic:'italic',underline:'underline'};
     const key=keys[command];
     if(!key||item()?.type!=='text')return;
@@ -1039,6 +1141,8 @@ export function mount(root,context){
   }
   function textToolbar(o){
     const control=(label,command,value,attributes={})=>button(label,()=>formatText(command,value),{
+      'aria-pressed':textEditor?.isEditing()?null:String(Boolean(o[command])),
+      'data-icon':{bold:'Bold',italic:'Italic',underline:'Underline'}[command],
       'data-ppt-format':'',onPointerdown:event=>event.preventDefault(),...attributes
     });
     const font=select(o.font||'Arial',SLIDE_FONTS.map(name=>[name,name]),value=>formatText('fontName',value));
@@ -1057,7 +1161,9 @@ export function mount(root,context){
     contextBar.hidden=!o;
     if(!o)return;
     contextBar.replaceChildren(
-      ...(o.type==='text'?[textToolbar(o)]:[el('span',{className:'ppt-selected-label'},objectLabel(o,selected))]),
+      ...(o.type==='text'?(phone.matches?[textToolbar(o)]:[]):[el('span',{className:'ppt-selected-label'},objectLabel(o,selected))]),
+      ...(shapeLabels[o.type]&&o.type!=='line'?[field('Заливка',color(o.fill,value=>changeObject(t=>t.fill=value)))]:[]),
+      ...(shapeLabels[o.type]?[field('Контур',color(o.stroke,value=>changeObject(t=>t.stroke=value)))]:[]),
       ...(textEditor?.isEditing()?[button('Готово',()=>textEditor.commit(),{className:'ppt-primary','data-ppt-format':'',onPointerdown:event=>event.preventDefault()})]:
         o.type==='text'||o.type==='table'||o.chart||o.formula?[button(o.formula?'Формула':o.chart?'Дані':o.type==='text'?'Текст':'Комірки',()=>editSelected())]:[]),
       button('Об’єкт',event=>togglePanel('object',event.currentTarget,event.detail===0)),
@@ -1068,7 +1174,7 @@ export function mount(root,context){
   function renderSelection(){
     textEditor?.commit();
     renderCanvas();renderContext();renderRibbon();
-    if(opened==='object'||opened==='layers'||opened==='animation')renderPanel();
+    if(['quick','arrange','paragraph','home','object','layers','animation'].includes(opened))renderPanel();
   }
   function titleOf(s){
     return s.title||s.objects.find(o=>o.type==='text'&&o.text.trim())?.text.trim().split('\n')[0]||'Порожній слайд';
@@ -1138,6 +1244,9 @@ export function mount(root,context){
     layerSelection=new Set([...layerSelection].filter(index=>current().objects[index]));
     const [w,h]=SLIDE_ASPECTS[aspect()];
     app.host.style.setProperty('--ppt-ratio',String(w/h));
+    slidePicker.textContent=(active+1)+' / '+app.state.slides.length;
+    previous.disabled=active===0;
+    next.disabled=active===app.state.slides.length-1;
     slideCount.textContent=`Слайд ${active+1} / ${app.state.slides.length}`;
     importNote.hidden=!app.state.importWarnings?.length;
     if(notesSlide!==current()){notesSlide=current();notesEditing=false;}
@@ -1147,7 +1256,8 @@ export function mount(root,context){
   }
   const detachCanvas=bindSlideCanvas(canvas,{
     getSlide:current,getSelected:()=>selected,getSnap:()=>snap,getSelection:selection,
-    onSelect:selectObject,
+    onSelect:selectObject,getZoom:()=>zoom,onZoom:value=>setZoom(value,false),
+    onContext:()=>openPanel('quick'),
     onCommit:(index,patch)=>{if(current().objects[index])app.change(()=>Object.assign(current().objects[index],patch));},
     onCommitMany:changes=>app.change(()=>{for(const {index,patch} of changes)if(current().objects[index])Object.assign(current().objects[index],patch);}),
     onEdit:editSelected,onDelete:deleteSelection
@@ -1185,18 +1295,19 @@ export function mount(root,context){
   }
   function editorKeys(event){
     if(event.defaultPrevented||closeShow||event.target.closest('dialog')||dialogs.size)return;
+    if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'){event.preventDefault();findCommand();return;}
     if(event.key==='Escape'&&opened){event.preventDefault();closePanel(true);return;}
     if(event.target.closest('input,select,textarea,[contenteditable="true"]')||event.altKey)return;
     const command=event.ctrlKey||event.metaKey;
     const key=event.key.toLowerCase();
     if(command&&key==='x'&&item()){
-      event.preventDefault();copyObject();deleteSelection();
+      event.preventDefault();cutObjects();
     }else if(command&&key==='c'&&item()){
       event.preventDefault();copyObject();
     }else if(command&&key==='v'&&clipboard){
       event.preventDefault();pasteObjects();
     }else if(command&&key==='d'&&item()){
-      event.preventDefault();copyObject();pasteObjects();
+      event.preventDefault();duplicateObjects();
     }else if(command&&key==='a'&&event.target.closest('.ppt-editor-canvas')){
       event.preventDefault();layerSelection=new Set(current().objects.map((_,index)=>index));
       selected=current().objects.length-1;renderSelection();
@@ -1211,7 +1322,6 @@ export function mount(root,context){
   }
   film.addEventListener('keydown',filmKeys);
   root.addEventListener('keydown',editorKeys);
-  const phone=matchMedia('(max-width: 760px), (max-width: 1000px) and (pointer: coarse)');
   function placeFilm(){
     const focus=filmRow.contains(document.activeElement)?document.activeElement:null;
     // Keep the overview in the workspace; otherwise thumbnails form the mobile footer.
@@ -1221,17 +1331,18 @@ export function mount(root,context){
   }
   function placePanels(){
     const focus=document.activeElement;
+    placeTabs();
     if(phone.matches){
-      ribbon.remove();top.after(app.tools,drawer);closePanel();
-    }
-    else{
-      top.insertBefore(app.tools,top.querySelector('input[aria-label="Назва роботи"]'));
-      app.host.insertBefore(ribbon,app.body);
-      app.host.insertBefore(drawer,app.body.nextElementSibling);
-      if(opened)openPanel(opened);
+      ribbon.remove();
+      app.host.append(drawer,app.tools);
+      closePanel();
+    }else{
+      top.after(app.tools,ribbon);
+      app.body.after(drawer);
+      if(opened)closePanel();
     }
     placeFilm();
-    renderRibbon();
+    renderContext();renderRibbon();
     if((drawer.contains(focus)||app.tools.contains(focus)||filmRow.contains(focus))&&document.activeElement!==focus)focus.focus({preventScroll:true});
   }
   phone.addEventListener('change',placePanels);
@@ -1242,7 +1353,8 @@ export function mount(root,context){
     let reserved=0;
     for(const bar of fixedBars)if(bar!==filmRow||!sorter)reserved+=bar.offsetHeight;
     const work=Math.max(0,available-reserved);
-    const limit=Math.min(430,available*.55,Math.max(0,work-Math.min(118,work*.32)));
+    const slideHeight=app.host.clientWidth/Number(app.host.style.getPropertyValue('--ppt-ratio')||1.7778);
+    const limit=Math.min(410,available*.49,Math.max(110,work-slideHeight-14));
     app.host.style.setProperty('--ppt-drawer-height',`${limit}px`);
   }
   const viewportObserver=new ResizeObserver(fitDrawer);

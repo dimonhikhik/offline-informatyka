@@ -1,4 +1,5 @@
-import { button,el } from '../office/shared.js';
+import { button,decorate } from './controls.js';
+import { el } from '../office/shared.js';
 import { orderedAnimations, SLIDE_TRANSITIONS } from './model.js';
 
 const transitions = new Set(Object.keys(SLIDE_TRANSITIONS).filter(key=>key!=='none'));
@@ -109,7 +110,7 @@ export function showSlides({ host, deck, startIndex = 0, renderSlide, notify, on
   }
 
   function updateTimingButton() {
-    auto.textContent = playing ? 'Пауза' : 'Автопоказ';
+    decorate(auto,playing ? 'Пауза' : 'Автопоказ');
     auto.setAttribute('aria-pressed', String(playing));
   }
 

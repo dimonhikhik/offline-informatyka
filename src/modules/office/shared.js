@@ -28,7 +28,7 @@ export function office(root,context,config){
   const autosave=createAutosave(async()=>{
     record=await context.filesystem.saveFile({...record,name:cleanName(state.name)+config.ext,moduleId:config.id,blob:new Blob([JSON.stringify(state)],{type:'application/json'})});
     rememberCurrent();
-  },(phase,error)=>{if(!disposed)status.textContent={dirty:'Є зміни…',saving:'Зберігаємо…',saved:'Збережено в «Мої файли»'}[phase]||'Не збережено: '+storageError(error);},undefined,prepareForSave);
+  },(phase,error)=>{if(!disposed){status.dataset.phase=phase;status.textContent={dirty:'Є зміни…',saving:'Зберігаємо…',saved:'Збережено в «Мої файли»'}[phase]||'Не збережено: '+storageError(error);}},undefined,prepareForSave);
   function change(action,redraw=true){if(busy||disposed)return;history.push(JSON.stringify(state));while(history.length>25||history.length>1&&history.reduce((n,s)=>n+s.length,0)>24000000)history.shift();future=[];action();autosave.change();if(redraw)render();}
   function travel(from,to){if(busy)return;view?.commitEditing?.();if(!from.length)return;to.push(JSON.stringify(state));state=JSON.parse(from.pop());name.value=state.name;autosave.change();render();}
   async function run(action){if(busy||disposed)return;prepareForSave();busy=true;host.inert=true;try{await action();}catch(error){context.notify(error.message||storageError(error));}finally{busy=false;host.inert=false;}}
