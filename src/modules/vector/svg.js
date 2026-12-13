@@ -108,7 +108,24 @@ export function objectNode(o) {
     'stroke-linejoin':o.strokeJoin??'round','stroke-linecap':o.strokeCap??'round',
     'stroke-dasharray':dash?.map(length=>length*Math.max(o.strokeWidth,1)).join(' ')};
   let node;
-  if(o.type==='rect')node=svg('rect',{...attrs,width:o.w,height:o.h});
+  if(o.type==='rect')node=svg('rect',{...attrs,width:o.w,height:o.h,rx:Math.min(o.radius||0,o.w/2,o.h/2)});
+  if(o.type==='compound'){
+    const d=o.rings.map(ring=>'M'+ring.map(([u,v])=>u*o.w+' '+v*o.h).join(' L')+' Z').join(' ');
+    node=svg('path',{...attrs,d,'fill-rule':'evenodd'});
+  }
+  if(!o.closed&&o.stroke!=='none'&&o.strokeWidth)for(const end of ['Start','End']){
+    const kind=o['arrow'+end];
+    if(!kind||kind==='none')continue;
+    const id='arrow-'+end+'-'+o.id;
+    const marker=svg('marker',{id,viewBox:'0 0 10 10',refX:9,refY:5,markerWidth:5,markerHeight:5,
+      orient:'auto-start-reverse',fill:o.stroke,'fill-opacity':o.strokeOpacity});
+    if(kind==='open')marker.append(svg('path',{d:'M1 1L9 5L1 9',fill:'none',stroke:o.stroke,'stroke-width':1.6}));
+    else if(kind==='dot')marker.append(svg('circle',{cx:5,cy:5,r:4}));
+    else if(kind==='square')marker.append(svg('rect',{x:1,y:1,width:8,height:8}));
+    else marker.append(svg('path',{d:'M0 0L10 5L0 10Z'}));
+    outer.append(svg('defs',{},marker));
+    attrs['marker-'+end.toLowerCase()]=reference(id);
+  }
   if(o.type==='ellipse')node=svg('ellipse',{...attrs,cx:o.w/2,cy:o.h/2,rx:o.w/2,ry:o.h/2});
   if(o.type==='polygon')node=svg('polygon',{...attrs,points:o.points.map(([x,y])=>`${x*o.w},${y*o.h}`).join(' ')});
   if(o.type==='line')node=svg('polyline',{...attrs,fill:o.fillOpen?attrs.fill:'none',points:o.points.map(([x,y])=>`${x*o.w},${y*o.h}`).join(' ')});

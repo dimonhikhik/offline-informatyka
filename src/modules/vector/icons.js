@@ -1,6 +1,8 @@
+import { symbols } from './symbols.js';
 import { svg } from './svg.js';
 
 const paths={
+  spiral:'M12 12c2-3 6 0 4 3-3 5-11 1-10-5 1-8 13-9 16 0 2 8-7 15-15 10C2 17 1 12 3 7',
   select:'M5 3L19 14L12 15L9 21Z',
   lasso:'M6 17C-1 12 3 4 12 4C22 4 25 14 16 17C10 19 5 16 6 13C7 10 12 13 9 17L5 22',
   hand:'M8 12V5C8 2 11 2 11 5V11M11 10V4C11 1 14 1 14 4V11M14 10V5C14 2 17 3 17 5V12M17 10V8C17 5 20 6 20 8V15C20 19 17 22 13 22H11C8 22 7 20 5 17L2 13C1 10 4 9 6 12L8 14',
@@ -49,6 +51,7 @@ const dots={
 export function toolSymbol(key){
   const mark=svg('svg',{viewBox:'0 0 24 24',width:22,height:22,class:'vector-tool-symbol',
     fill:'none',stroke:'currentColor','stroke-width':1.8,'stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true',focusable:'false'});
+  if(Object.hasOwn(symbols,key)){mark.innerHTML=symbols[key];return mark;}
   if(key==='rect'||key==='select-area')mark.append(svg('rect',{x:3,y:4,width:18,height:16,rx:1,
     ...(key==='select-area'?{'stroke-dasharray':'3 3'}:{})}));
   else if(key==='ellipse')mark.append(svg('ellipse',{cx:12,cy:12,rx:10,ry:7}));

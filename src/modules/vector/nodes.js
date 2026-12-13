@@ -43,6 +43,15 @@ function convertPolyline(o,keepIndex){
 
 export function contour(o,asBezier=false){
   if(!hasNodes(o))throw new Error('Перетворити на контур можна геометричну фігуру або лінію.');
+  delete o.preset;delete o.sides;
+  if(o.type==='rect'&&o.radius){
+    const radius=Math.min(o.radius,o.w/2,o.h/2),u=radius/o.w,v=radius/o.h,k=1-.5522847498307936;
+    const start=[u,0],a=[1-u,0],b=[1,v],c=[1,1-v],d=[1-u,1],e=[u,1],f=[0,1-v],g=[0,v];
+    o.type='curve';o.closed=true;
+    o.points=[start,...straightSegment(start,a),[1-u*k,0],[1,v*k],b,...straightSegment(b,c),
+      [1,1-v*k],[1-u*k,1],d,...straightSegment(d,e),[u*k,1],[0,1-v*k],f,...straightSegment(f,g),[0,v*k],[u*k,0],[...start]];
+    o.nodeTypes=Array(8).fill('smooth');
+  }
   if(o.type==='rect'){o.type='polygon';o.points=[[0,0],[1,0],[1,1],[0,1]];}
   if(o.type==='ellipse'){
     const k=.5522847498307936/2;

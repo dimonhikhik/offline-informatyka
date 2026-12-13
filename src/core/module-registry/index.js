@@ -32,7 +32,10 @@ Object.assign(modules.find(module=>module.id==='archiver'),{
 });
 Object.assign(modules.find(module=>module.id==='vector'),{
   status:'Доступно',entry:()=>import('../../modules/vector/index.js'),supportedFormats:['SVG','PNG'],
-  offlineResources:['src/modules/vector/index.js','src/modules/vector/navigation.js','src/modules/vector/icons.js','src/modules/vector/model.js','src/modules/vector/svg.js','src/modules/vector/svg-import.js','src/modules/vector/canvas.js','src/modules/vector/nodes.js','src/modules/vector/composition.js','src/modules/vector/format-panel.js','src/styles/vector.css'],
+  dependencies:['polygon-clipping 0.15.7 (MIT)','Lucide 1.8.0 (ISC, MIT)'],
+  offlineResources:['src/modules/vector/index.js','src/modules/vector/navigation.js','src/modules/vector/icons.js','src/modules/vector/model.js','src/modules/vector/svg.js','src/modules/vector/svg-import.js','src/modules/vector/canvas.js','src/modules/vector/nodes.js','src/modules/vector/composition.js','src/modules/vector/format-panel.js',
+    'src/modules/vector/studio.css','src/modules/vector/studio.js','src/modules/vector/geometry.js','src/modules/vector/symbols.js',
+    'src/modules/vector/boolean.js','src/modules/vector/export.js','src/vendor/polygon-clipping.js'],
 });
 Object.assign(modules.find(module=>module.id==='raster'),{
   status:'Доступно',entry:()=>import('../../modules/raster/index.js'),supportedFormats:['PNG','JPEG','GIF','BMP','TIFF','RASTER.JSON'],

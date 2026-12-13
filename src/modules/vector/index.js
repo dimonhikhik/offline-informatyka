@@ -1,3 +1,6 @@
+import { button,icon,labeled,dialog,prefs,styleTools,copyAppearance,swatchPreview,field } from './studio.js';
+import { combinePaths,operations } from './boolean.js';
+import { exportDrawing } from './export.js';
 import { el,download } from '../../components/ui.js';
 import { bindNavigation } from './navigation.js';
 import { toolSymbol } from './icons.js';
@@ -5,14 +8,26 @@ import { createAutosave } from '../../core/storage/autosave.js';
 import { storageError } from '../../core/storage/database.js';
 import { guideFor } from '../../practice/guide.js';
 import { blank,clone,uid,combined,LIMIT,MAX_LAYERS,validate,objectTransform,paintVector } from './model.js';
-import { svg,artwork,serialize,parseProject,pngBlob,sampleColor } from './svg.js';
+import { svg,artwork,serialize,parseProject,sampleColor } from './svg.js';
 import { bindCanvas } from './canvas.js';
-import { contour,hasNodes,removeNode,setNodeType,setSegmentType,splitPath,joinPath } from './nodes.js';
+import { contour,hasNodes,moveNode,removeNode,setNodeType,setSegmentType,splitPath,joinPath } from './nodes.js';
 import { alignSelection,distributeSelection,moveStack,reflectSelection } from './composition.js';
 import { formatPanel,editVectorText } from './format-panel.js';
 
-const button=(text,onClick,attrs={})=>el('button',{type:'button',onClick,...attrs},text);
-const icon=(mark,label,onClick,attrs={})=>button(mark,onClick,{title:label,'aria-label':label,...attrs});
+// Load the studio only on this route, independently of the presentation shell cache.
+if(typeof document!=='undefined'){
+  const link=el('link',{rel:'stylesheet',href:new URL('./studio.css',import.meta.url)});
+  await new Promise((resolve,reject)=>{
+    link.onload=resolve;link.onerror=reject;document.head.append(link);
+  });
+  // Earlier cached shells imported the previous vector layout from main.css.
+  for(const sheet of document.styleSheets){
+    if(sheet.href?.split('?')[0]!==new URL('../../styles/main.css',import.meta.url).href)continue;
+    const index=Array.from(sheet.cssRules).findIndex(rule=>rule.href==='./vector.css');
+    if(index>=0)sheet.deleteRule(index);
+  }
+}
+
 const href=(label,target,attrs={})=>el('a',{className:'button',href:target,...attrs},label);
 const nodeCaption=(key,label)=>[toolSymbol(key),el('span',{},label)];
 const nodeButton=(key,label,title,onClick)=>button(nodeCaption(key,label),onClick,{
@@ -22,17 +37,13 @@ const section=(title,...body)=>el('details',{},el('summary',{},title),...body);
 const actionRow=(...actions)=>el('div',{className:'vector-small-actions'},...actions);
 const safeName=value=>value.trim().replace(/[\\/\x00-\x1f]/g,' ').trim();
 const toolChoices=[
-  ['select','↖','Вибір'],['select-area','▧','Рамка'],['lasso','⌕','Ласо'],['hand','✋','Рука'],
-  ['rect','▭','Прямокутник'],['ellipse','○','Еліпс'],['line','╱','Пряма'],
-  ['polyline','⟋','Ламана'],['polygon-pen','⬠','Багатокутник'],['polygon','⬟','П’ятикутник'],['pencil','✎','Олівець'],
-  ['bezier','∿','Безьє'],['calligraphy','✒','Каліграфія'],['text','Т','Текст'],['nodes','◇','Вузли'],['eyedropper','◉','Піпетка']
+  ['select','Вибір'],['nodes','Вузли'],['rect','Прямокутник'],['ellipse','Еліпс'],
+  ['bezier','Безьє'],['text','Текст'],['pencil','Олівець'],['line','Пряма'],
+  ['eyedropper','Піпетка'],['hand','Рука'],['select-area','Рамка'],['lasso','Ласо'],
+  ['polyline','Ламана'],['polygon-pen','Довільний багатокутник'],['polygon','Багатокутник'],
+  ['star','Зірка'],['spiral','Спіраль'],['arrow','Стрілка'],['calligraphy','Каліграфія']
 ];
-const toolGroups=[
-  ['selection','Вибір',['select','select-area','lasso','hand']],
-  ['shapes','Фігури',['rect','ellipse','polygon-pen','polygon','text']],
-  ['paths','Лінії',['line','polyline','pencil','bezier','calligraphy']],
-  ['editing','Правки',['nodes','eyedropper']]
-];
+const symbol=key=>({star:'Star',arrow:'ArrowUpRight'}[key]||key);
 const shortcuts={v:'select',h:'hand',r:'rect',e:'ellipse',b:'bezier',n:'nodes',t:'text'};
 const toolHelp={
   bezier:'Безьє: клацай для кутів або тягни, щоб задати вигин. Enter — завершити.',
@@ -46,7 +57,11 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
   let doc=blank(),committed=clone(doc),record,zoom=1,tool='select',busy=false,disposed=false,gestures;
   let layerId=doc.layers[0].id,selectedIds=new Set(),undo=[],redo=[],activeNode=null,markedNode,clipboard=[];
   let multiSelect=false,editingPaint,panelTab='style',textDialog,navigation,resizeFrame,zoomFrame,autoFit=true;
-  const lastToolByGroup=new Map(toolGroups.map(([id,,keys])=>[id,keys[0]]));
+  const options={pin:false,constrain:false,snap:true,gridSnap:false,step:20,grid:false};
+  let copiedStyle=null,fullscreen=false,viewSize;
+  const coarse=matchMedia('(pointer:coarse)');
+  const optionsButtons=new Map();
+  const historyNames=new WeakMap();
   const nodeSelection=new Set();
   const defaults={fill:'#b69aef',fill2:'#79aaff',fillMode:'solid',fillSpread:'pad',fillPattern:'diagonal',
     stroke:'#28354b',stroke2:'#79aaff',strokeMode:'solid',strokeSpread:'pad',strokeWidth:3,
@@ -78,26 +93,41 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
     record=await fs.saveFile({...record,name:filename(),blob:serialize(committed),moduleId:'vector'});
     rememberWork?.(record,{position:getPosition()});
   },(phase,error)=>{
+    if(!disposed)status.dataset.phase=phase;
     if(!disposed)status.textContent={dirty:'Є зміни…',saving:'Зберігаємо…',saved:'Збережено на пристрої'}[phase]??storageError(error);
   },750);
+  function historyName(before,after){
+    const added=after.objects.find(o=>!before.objects.some(b=>o.id===b.id));
+    if(added)return 'Додано · '+added.label;
+    if(after.objects.length<before.objects.length)return 'Видалено об’єкти';
+    if(before.width!==after.width||before.height!==after.height||before.background!==after.background||before.transparent!==after.transparent)return 'Полотно';
+    const i=after.objects.findIndex((o,i)=>JSON.stringify(o)!==JSON.stringify(before.objects[i]));
+    if(i<0)return 'Шари';
+    const a=before.objects[i],b=after.objects[i];
+    const action=a.id!==b.id?'Порядок':a.group!==b.group?'Група':a.text!==b.text?'Напис':
+      a.w!==b.w||a.h!==b.h?'Розмір':a.x!==b.x||a.y!==b.y?'Переміщення':a.angle!==b.angle?'Поворот':
+      JSON.stringify(a.points)!==JSON.stringify(b.points)?'Контур':'Властивості';
+    return action+' · '+b.label;
+  }
   function commit(before){
     if(JSON.stringify(before)===JSON.stringify(doc))return false;
     try{doc=validate(doc);}
     catch{doc=before;notify('Зміна виходить за межі малюнка.');return false;}
-    undo.push(before);
+    historyNames.set(before,historyName(before,doc));undo.push(before);
     while(undo.length>40||undo.length>1&&undo.reduce((n,state)=>n+state.layers.reduce((sum,item)=>sum+(item.image?.length??0),0),0)>18000000)undo.shift();
     redo=[];markedNode=undefined;committed=clone(doc);autosave.change();return true;
   }
   function change(action){
     if(busy||disposed)return;
-    gestures?.cancel();
+    gestures?.interrupt();
     const before=clone(doc);
     try{action();commit(before);}catch(error){doc=before;notify(storageError(error));}
     render();
   }
   async function run(action,{flush=true}={}){
     if(busy||disposed)return;
-    gestures.cancel();busy=true;host.inert=true;
+    if(!endPath())return;
+    gestures.interrupt();busy=true;host.inert=true;
     try{if(flush)await autosave.flush();await action();}
     catch(error){if(!disposed)notify(storageError(error));}
     finally{busy=false;if(!disposed){host.inert=false;render();}}
@@ -132,7 +162,13 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
     if(layer().hidden||layer().locked||layer().image){notify('Вибери видимий розблокований векторний шар.');return false;}
     return true;
   }
-  const toolButtons=new Map(),groupButtons=new Map();
+  const toolButtons=new Map();
+  const tools=el('div',{className:'vector-tools',role:'toolbar','aria-label':'Інструменти'});
+  const moreTools=el('div',{className:'vs-more-tools',hidden:true});
+  const moreBtn=icon('Ellipsis','Усі інструменти',()=>{
+    const open=moreTools.hidden;closeMenus();
+    moreTools.hidden=!open;moreBtn.setAttribute('aria-expanded',String(open));
+  },{'aria-expanded':'false'});
   function setTool(value){
     if(value==='select'&&(tool==='nodes'||tool==='add-node')){
       const [object]=selected();
@@ -141,63 +177,70 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
     }
     tool=value;
     if(value!=='gradient')editingPaint=undefined;
-    const displayedTool=value==='add-node'?'nodes':value;
-    for(const [key,control] of toolButtons)control.setAttribute('aria-pressed',String(displayedTool===key));
-    const entry=toolChoices.find(([key])=>key===value);
-    toolHint.textContent=entry?.[2]??(value==='add-node'?'Додати вузол':'Напрям градієнта');
-    const group=toolGroups.find(([, , keys])=>keys.includes(displayedTool));
-    if(group){lastToolByGroup.set(group[0],displayedTool);showToolGroup(group[0]);}
+    syncToolButtons();
     canvas.style.cursor=value==='hand'?'grab':['select','nodes'].includes(value)?'default':'crosshair';
+    host.dataset.tool=value;
   }
-  const tools=el('div',{className:'vector-tools',role:'toolbar','aria-label':'Інструменти'});
+  function syncToolButtons(){
+    const value=tool,shown=value==='add-node'?'nodes':value;
+    for(const [key,controls] of toolButtons)for(const control of controls)control.setAttribute('aria-pressed',String(shown===key));
+    toolHint.textContent=toolChoices.find(([key])=>key===value)?.[1]??(value==='add-node'?'Додати вузол':'Напрям градієнта');
+    const secondary=toolButtons.has(shown)&&!toolButtons.get(shown)[0].offsetWidth;
+    moreBtn.setAttribute('aria-pressed',String(secondary));
+    moreBtn.replaceChildren(toolSymbol(secondary?symbol(shown):'Ellipsis'));
+    moreBtn.title=secondary?toolHint.textContent+' · Усі інструменти':'Усі інструменти';
+  }
+  function endPath(){
+    if(!gestures?.hasPath())return true;
+    if(gestures.finishPath())return true;
+    notify('Заверши контур або натисни ×, щоб скасувати його.');return false;
+  }
   function activateTool(key){
-    gestures?.cancel();setTool(key);
-    if(key==='nodes')closePanel();
-    render();
+    closeMenus();
+    if(!endPath())return;
+    gestures?.interrupt();setTool(key);
+    if(phoneLayout.matches)closePanel();
+    render();canvas.focus({preventScroll:true});
   }
-  for(const [key,,label] of toolChoices){
+  for(const [key,label] of toolChoices){
     const shortcut=Object.keys(shortcuts).find(letter=>shortcuts[letter]===key)?.toUpperCase();
-    const caption=toolHelp[key]?el('span',{className:'vector-tool-name'},label):null;
-    const control=button([toolSymbol(key),caption],()=>activateTool(key),
-      {className:'vector-tool-button','data-vector-tool':key,'aria-label':label,
-        'aria-pressed':key===tool,'aria-keyshortcuts':shortcut,title:toolHelp[key]??(shortcut?label+' ('+shortcut+')':label)});
-    toolButtons.set(key,control);
+    const attrs={'data-vector-tool':key,'aria-keyshortcuts':shortcut,title:toolHelp[key]??(shortcut?label+' ('+shortcut+')':label)};
+    const quick=icon(symbol(key),label,()=>activateTool(key),{...attrs,className:'vector-tool-button'});
+    const full=labeled(symbol(key),label,()=>activateTool(key),attrs);
+    tools.append(quick);moreTools.append(full);toolButtons.set(key,[quick,full]);
   }
-  const multiple=icon(toolSymbol('multiple'),'Вибирати кілька (або тримай Shift)',()=>{
+  function option(key,mark,label,full=false){
+    const b=(full?labeled:icon)(mark,label,()=>{
+      options[key]=!options[key];
+      for(const node of optionsButtons.get(key))node.setAttribute('aria-pressed',String(options[key]));
+      renderCanvas();
+    },{'aria-pressed':String(options[key]),'data-option':key});
+    if(!optionsButtons.has(key))optionsButtons.set(key,[]);
+    optionsButtons.get(key).push(b);return b;
+  }
+  const multiple=icon('multiple','Вибирати кілька (Shift)',()=>{
     multiSelect=!multiSelect;multiple.setAttribute('aria-pressed',String(multiSelect));
-  },{'aria-pressed':'false',className:'vector-tool-button'});
-  const nodeEntry=button(nodeCaption('nodes','Вузли'),()=>{
-    activateTool('nodes');canvas.focus({preventScroll:true});
-  },{
-    className:'vector-tool-button vector-node-entry',title:'Редагувати вузли вибраної фігури (N)',
-    'aria-label':'Редагувати вузли вибраної фігури'
-  });
-  const toolTabs=el('div',{className:'vector-tool-tabs','aria-label':'Групи інструментів'});
-  function showToolGroup(group){
-    if(tools.dataset.group===group)return;
-    const visible=toolGroups.find(([id])=>id===group)[2];
-    tools.dataset.group=group;
-    const controls=visible.map(key=>toolButtons.get(key));
-    if(group==='selection')controls.push(multiple,nodeEntry);
-    tools.replaceChildren(...controls,toolHint);
-    for(const [id,control] of groupButtons)control.setAttribute('aria-pressed',String(id===group));
-    tools.scrollLeft=0;
+  },{'aria-pressed':'false',className:'vs-multiple'});
+  tools.append(moreBtn);
+  const pin=option('pin','Pin','Закріпити інструмент');
+  const constrain=option('constrain','Proportions','Зберігати пропорції (Shift)');
+  const pathActions=el('div',{className:'vector-path-actions',hidden:true},
+    button('Завершити',()=>gestures.finishPath()),
+    button('Закрити контур',()=>gestures.finishPath(true)),icon('X','Скасувати контур',()=>gestures.cancel()));
+  function pathChanged(count){
+    pathActions.hidden=!count;undoButton.disabled=!count&&!undo.length;redoButton.disabled=!!count||!redo.length;
   }
-  for(const [key,label] of toolGroups){
-    const control=button(label,()=>{
-      showToolGroup(key);
-      if(!toolGroups.find(([id])=>id===key)[2].includes(tool))activateTool(lastToolByGroup.get(key));
-    },{'data-vector-group':key});
-    groupButtons.set(key,control);toolTabs.append(control);
+  function focusSelection(){
+    const box=combined(selected());
+    if(!box)return notify('Спочатку вибери об’єкт на полотні або в шарах.');
+    if(phoneLayout.matches)closePanel();
+    autoFit=false;
+    setZoom(Math.min(64,viewport.clientWidth*.68/box.w,viewport.clientHeight*.64/box.h));
+    renderCanvas();centerView(box.x+box.w/2,box.y+box.h/2);canvas.focus({preventScroll:true});
   }
-  showToolGroup('selection');
-  const finish=button('✓ Завершити',()=>gestures.finishPath());
-  const pathActions=el('div',{className:'vector-path-actions',hidden:true},finish,
-    button('Закрити контур',()=>gestures.finishPath(true)),icon('×','Скасувати контур',()=>gestures.cancel()));
-  function pathChanged(count){pathActions.hidden=!count;}
-
   function setZoom(value){
-    zoom=Math.max(.025,Math.min(12,value));
+    viewSize={w:viewport.clientWidth,h:viewport.clientHeight};
+    zoom=Math.max(.025,Math.min(64,value));
     viewport.style.setProperty('--vector-gutter-x',Math.max(80,viewport.clientWidth/2)+'px');
     viewport.style.setProperty('--vector-gutter-y',Math.max(80,viewport.clientHeight/2)+'px');
     canvas.style.width=doc.width*zoom+'px';
@@ -223,7 +266,7 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
       view.top+viewport.clientTop+viewport.clientHeight/2);
   }
   function fit(){
-    gestures?.cancel();autoFit=true;
+    gestures?.interrupt();autoFit=true;
     const style=getComputedStyle(viewport);
     const w=viewport.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight);
     const h=viewport.clientHeight-parseFloat(style.paddingTop)-parseFloat(style.paddingBottom);
@@ -252,12 +295,27 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
   function renderCanvas(){
     canvas.setAttribute('viewBox','0 0 '+doc.width+' '+doc.height);
     setZoom(zoom);
-    canvas.replaceChildren(...artwork(doc));
+    const clip=svg('clipPath',{id:'vs-page'},svg('rect',{width:doc.width,height:doc.height}));
+    const content=svg('g',{id:'vector-artwork','clip-path':'url(#vs-page)'},...artwork(doc));
+    canvas.replaceChildren(svg('defs',{},clip),content);
+    if(options.grid||options.gridSnap){
+      const step=options.step;
+      const pattern=svg('pattern',{id:'vs-grid',width:step,height:step,patternUnits:'userSpaceOnUse'},
+        svg('path',{d:'M0 '+step+'V0H'+step,stroke:'#606baa','stroke-width':1/zoom,fill:'none'}));
+      canvas.append(svg('defs',{},pattern),svg('rect',{width:doc.width,height:doc.height,fill:'url(#vs-grid)',
+        opacity:Math.min(.48,step*zoom/30),'pointer-events':'none'}));
+    }
+    // Wider invisible strokes are for picking thin paths only, never for export.
+    for(const node of content.querySelectorAll('[data-id]>polyline,[data-id]>path[fill="none"]')){
+      const hit=svg(node.localName,{[node.localName==='path'?'d':'points']:node.getAttribute(node.localName==='path'?'d':'points'),
+        fill:'none',stroke:'transparent','stroke-width':(coarse.matches?24:10)/zoom,'data-pick':''});
+      node.before(hit);
+    }
     const locked=new Set(doc.objects.filter(object=>!selectable(object)).map(object=>object.id));
     for(const node of canvas.querySelectorAll('[data-id]'))if(locked.has(node.dataset.id))node.setAttribute('data-canvas-locked','');
     const items=selected(),box=combined(items),overlay=svg('g',{'data-selection':'true'});
     const unit=1/zoom;
-    if(box)overlay.append(svg('rect',{x:box.x,y:box.y,width:box.w,height:box.h,fill:'none',stroke:'#6552db',
+    if(box&&(items.length!==1||tool!=='select'))overlay.append(svg('rect',{x:box.x,y:box.y,width:box.w,height:box.h,fill:'none',stroke:'#6552db',
       'stroke-width':unit,'stroke-dasharray':5*unit+' '+3*unit,'pointer-events':'none'}));
     if(items.length===1){
       const object=items[0],{w,h}=object;
@@ -304,35 +362,59 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
           'data-handle':'gradient','data-paint':editingPaint,'data-endpoint':index
         }));
       }else if(tool==='select'){
-        group.append(svg('line',{x1:w/2,y1:0,x2:w/2,y2:-22*unit,stroke:'#6350dc','stroke-width':unit,'pointer-events':'none'}),
-          svg('circle',{cx:w/2,cy:-26*unit,r:9*unit,fill:'#fff',stroke:'#6350dc','stroke-width':2*unit,'data-handle':'rotate'}),
-          svg('rect',{x:w-9*unit,y:h-9*unit,width:18*unit,height:18*unit,rx:3*unit,fill:'#fff',
-            stroke:'#6350dc','stroke-width':2*unit,'data-handle':'resize'}));
+        const min=(coarse.matches?74:38)*unit;
+        const x0=Math.min(0,(w-min)/2),y0=Math.min(0,(h-min)/2);
+        const tint='#7652e5',size=(coarse.matches?11:8)*unit;
+        group.append(svg('rect',{x:x0,y:y0,width:w-2*x0,height:h-2*y0,fill:'none',stroke:tint,
+          'stroke-width':1.4*unit,'stroke-dasharray':x0||y0?4*unit+' '+3*unit:null,'pointer-events':'none'}));
+        const rotation=y0-(coarse.matches?36:26)*unit;
+        group.append(svg('line',{x1:w/2,y1:y0,x2:w/2,y2:rotation,stroke:tint,'stroke-width':unit,'pointer-events':'none'}),
+          svg('circle',{cx:w/2,cy:rotation,r:size*.85,fill:'#fff',stroke:tint,'stroke-width':1.7*unit,'data-handle':'rotate'}));
+        for(const edge of ['nw','n','ne','w','e','sw','s','se']){
+          const x=edge.includes('w')?x0:edge.includes('e')?w-x0:w/2;
+          const y=edge.includes('n')?y0:edge.includes('s')?h-y0:h/2;
+          group.append(svg('rect',{x:x-size/2,y:y-size/2,width:size,height:size,rx:1.5*unit,fill:'#fff',
+            stroke:tint,'stroke-width':1.6*unit,'data-handle':'resize','data-edge':edge}));
+        }
       }
       overlay.append(group);
     }
-    canvas.append(overlay);
+    for(const [axis,v] of Object.entries(gestures?.guides()??{})){
+      const coords=axis==='x'?{x1:v,x2:v,y1:0,y2:doc.height}:{y1:v,y2:v,x1:0,x2:doc.width};
+      overlay.append(svg('line',{...coords,stroke:'#e43888','stroke-width':unit,'pointer-events':'none'}));
+    }
+    canvas.append(overlay);gestures?.paintPreview();
   }
   function render(full=true){
     renderCanvas();
     if(!full)return;
-    undoButton.disabled=!undo.length;redoButton.disabled=!redo.length;
+    pathChanged(gestures?.hasPath());
     const items=selected();
     selectionLabel.textContent=items.length===1?items[0].label:items.length?'Вибрано: '+items.length:layer().name;
-    formats.sync();syncGeometry();renderLayers();pageFields();syncNodeControls(items);
+    formats.sync();quickStyle.sync();syncGeometry();pageFields();syncNodeControls(items);
+    if(panelTab==='layers'&&!panel.hidden)renderLayers();
+    toolHint.textContent=[toolChoices.find(([key])=>key===tool)?.[1]??(tool==='add-node'?'Додати вузол':'Напрям градієнта'),
+      items.length?selectionLabel.textContent:doc.width+' × '+doc.height+' px'].join(' · ');
+    for(const b of nudgeRow.querySelectorAll('button'))b.disabled=!items.length;
+    focusButton.disabled=!items.length;pasteLook.disabled=!copiedStyle||!items.length;
+    host.classList.toggle('vs-selected',!!items.length);
+    host.classList.toggle('vs-nodes',tool==='nodes'||tool==='add-node');
   }
-  function travel(direction){
+  function travel(direction,refresh=true){
     if(busy)return;
-    gestures.cancel();
+    if(gestures.hasPath()){if(direction==='undo')gestures.undoPoint();return;}
+    gestures.interrupt();
     const source=direction==='undo'?undo:redo,other=direction==='undo'?redo:undo;
     if(!source.length)return;
-    other.push(clone(doc));doc=source.pop();layerId=layer().id;
-    committed=clone(doc);selectedIds.clear();clearNodes();markedNode=undefined;autosave.change();render();
+    const next=source.pop(),previous=clone(doc);
+    historyNames.set(previous,historyNames.get(next));other.push(previous);doc=next;layerId=layer().id;
+    if(doc.width!==previous.width||doc.height!==previous.height)fit();
+    committed=clone(doc);selectedIds.clear();clearNodes();markedNode=undefined;autosave.change();if(refresh)render();
   }
 
   const selectionLabel=el('p',{className:'vector-selection-label'});
   const panelBodies=new Map(),panelButtons=[];
-  const phoneLayout=window.matchMedia('(max-width:850px), (pointer:coarse) and (max-height:520px)');
+  const phoneLayout=window.matchMedia('(max-width:760px), (pointer:coarse) and (max-width:1024px)');
   let mobilePanelOpen=false,desktopPanelOpen=true;
   const panel=el('aside',{className:'vector-inspector',id:'vector-inspector','aria-label':'Властивості малюнка'});
   const panelContent=el('div',{className:'vector-panel-content'});
@@ -342,9 +424,10 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
     host.classList.toggle('vector-panel-open',phone&&mobilePanelOpen);
     host.classList.toggle('vector-inspector-hidden',!phone&&!desktopPanelOpen);
     const body=panelBodies.get(panelTab);
+    if(!panel.hidden&&panelTab==='layers')renderLayers();
     if(!panel.hidden&&panelContent.firstElementChild!==body){
       panelContent.replaceChildren(body);
-      panel.scrollTop=0;
+      panelContent.scrollTop=0;
     }
     for(const [id,control,mobile] of panelButtons){
       const active=id===panelTab&&(!mobile||mobilePanelOpen);
@@ -356,6 +439,7 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
   }
   function openPanel(tab,show=true){
     const returnFocus=phoneLayout.matches&&!show&&panel.contains(document.activeElement);
+    if(show&&tab!=='style'&&!endPath())return;
     panelTab=tab;
     if(phoneLayout.matches)mobilePanelOpen=show;
     else if(show)desktopPanelOpen=true;
@@ -364,7 +448,7 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
   }
   function switchPanelLayout(){
     mobilePanelOpen=false;
-    syncPanel();
+    syncPanel();syncToolButtons();
   }
   const phoneNav=el('div',{className:'vector-mobile-tabs','aria-label':'Панелі'});
   const panelNav=el('div',{className:'vector-panel-tabs'});
@@ -380,8 +464,11 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
     activateTool('eyedropper');closePanel();canvas.focus({preventScroll:true});
     notify('Натисни потрібний колір на малюнку.');
   },editDirection:kind=>{
-    editingPaint=kind;setTool('gradient');closePanel();render();
+    if(!endPath())return;editingPaint=kind;setTool('gradient');closePanel();render();
   }});
+  const quickStyle=styleTools({selected,defaults,change,editText:()=>toText(selected()[0]),tool:()=>tool,openStyle:()=>openPanel('style')});
+  formats.pane.prepend(quickStyle.panel);
+  formats.pane.addEventListener('change',e=>{if(e.target.type==='color')quickStyle.remember(e.target.value);});
   panelBodies.set('style',formats.pane);
 
   const fromSelection=(label,action)=>button(label,()=>change(()=>{
@@ -420,15 +507,33 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
   function geometryField(key,label,type,attrs={}){
     const input=el('input',{type,...attrs,onChange:()=>{
       if(!input.validity.valid||input.value==='')return syncGeometry();
-      change(()=>{for(const object of selected())object[key]=type==='number'?Number(input.value):input.value;});
+      change(()=>{
+        const [object]=selected();
+        if(!object)return;
+        const value=type==='number'?Number(input.value):input.value;
+        if(options.constrain&&(key==='w'||key==='h'))object[key==='w'?'h':'w']*=value/object[key];
+        object[key]=value;
+      });
     }});
     geometry.set(key,input);
     return el('label',{},label,input);
   }
+  const coordinates=el('div',{className:'vs-coordinates vector-fields'});
+  for(const axis of ['x','y']){
+    const input=el('input',{type:'number',step:'any',min:-10000,max:10000,'aria-label':'Координата '+axis.toUpperCase(),onChange:()=>{
+      const [object]=selected();
+      if(!object||!input.value||!input.validity.valid)return syncGeometry();
+      change(()=>{object[axis]=Number(input.value);});
+    }});
+    coordinates.append(field(axis.toUpperCase(),input));
+  }
+  formats.pane.prepend(coordinates);
   const editText=button('Текст…',()=>toText(selected()[0]));
   function syncGeometry(){
     const items=selected(),item=items.length===1?items[0]:undefined;
-    for(const [key,input] of geometry){input.disabled=!item;input.value=item?.[key]??'';}
+    for(const [key,input] of geometry){input.disabled=!item;input.value=item?(typeof item[key]==='number'?+item[key].toFixed(3):item[key]):'';}
+    coordinates.hidden=!item;
+    if(item)coordinates.querySelectorAll('input').forEach((input,i)=>{input.value=+item[i?'y':'x'].toFixed(3);});
     editText.disabled=item?.type!=='text';
   }
   const arrange=section('Вирівнювання і розподіл',actionRow(
@@ -439,14 +544,53 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
   const ordering=section('Порядок і групи',actionRow(
     ...[['top','На передній план'],['forward','На крок уперед'],['back','На крок назад'],['bottom','На задній план']]
       .map(([mode,label])=>fromSelection(label,items=>moveStack(doc,new Set(items.map(object=>object.id)),mode))),
-    fromSelection('Згрупувати',items=>{
-      if(items.length<2)throw new Error('Вибери щонайменше два об’єкти.');
-      const id=uid();for(const object of items)object.group=id;
-    }),
-    fromSelection('Розгрупувати',items=>{
-      const groups=new Set(items.map(object=>object.group).filter(Boolean));
-      for(const object of doc.objects)if(groups.has(object.group))object.group='';
-    })));
+    fromSelection('Згрупувати',items=>group(items,true)),
+    fromSelection('Розгрупувати',items=>group(items,false))));
+  function group(items,together){
+    if(together){
+      if(items.length<2)throw Error('Вибери щонайменше два об’єкти.');
+      const id=uid();for(const o of items)o.group=id;
+    }else{
+      const ids=new Set(items.map(o=>o.group).filter(Boolean));
+      for(const o of doc.objects)if(ids.has(o.group))o.group='';
+    }
+  }
+  function copyStyle(){
+    if(!selected().length)return notify('Спочатку вибери об’єкт.');
+    copiedStyle=copyAppearance(selected()[0]);render();notify('Стиль скопійовано.');
+  }
+  function applyStyle(){
+    if(!copiedStyle||!selected().length)return notify('Скопіюй стиль і вибери об’єкт.');
+    change(()=>{for(const o of selected()){
+      for(const key of Object.keys(copyAppearance(o)))delete o[key];
+      Object.assign(o,clone(copiedStyle));
+    }});
+  }
+  const pasteLook=button('Вставити стиль',applyStyle);
+  const booleanActions=section('Операції з контурами',
+    el('small',{},'Вибери дві або більше фігур. Різниця вирізає верхні фігури з нижньої.'),
+    actionRow(...Object.entries(operations).map(([op,title])=>fromSelection(title,items=>{
+      const answers=combinePaths(doc,items,op);
+      if(doc.objects.length-items.length+answers.length>LIMIT)throw Error('Забагато окремих частин.');
+      const ids=new Set(items.map(o=>o.id));
+      const first=doc.objects.findIndex(o=>ids.has(o.id)&&o.layer===answers[0].layer);
+      remove(items);doc.objects.splice(Math.min(first,doc.objects.length),0,...answers);
+      selectedIds=new Set(answers.map(o=>o.id));layerId=answers[0].layer;setTool('select');
+    }))));
+  function nudge(dx,dy){
+    if(!selected().length)return;
+    change(()=>{
+      const [o]=selected(),index=activeNode;
+      if(tool==='nodes'&&index!==null&&hasNodes(o)){
+        const path=contour(o),p=path.points[index];if(!p)return;
+        const a=-o.angle*Math.PI/180,c=Math.cos(a),s=Math.sin(a);
+        moveNode(o,index,{x:p[0]*o.w+(dx*c-dy*s)*(o.flipX?-1:1),y:p[1]*o.h+(dx*s+dy*c)*(o.flipY?-1:1)});
+      }else for(const item of selected()){item.x+=dx;item.y+=dy;}
+    });
+  }
+  const nudgeRow=el('div',{className:'vs-nudge'},el('small',{},'1 px'),
+    ...[['Left','Ліворуч',-1,0],['Up','Угору',0,-1],['Down','Униз',0,1],['Right','Праворуч',1,0]]
+      .map(([mark,title,dx,dy])=>icon('Arrow'+mark,title+' на 1 px',()=>nudge(dx,dy))));
   function nodeAction(key,label,title,action){
     return nodeButton(key,label,title,()=>change(()=>{
       const [object]=selected();
@@ -457,7 +601,7 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
     if(tool==='add-node'){setTool('nodes');render();return;}
     const items=selected();
     if(items.length!==1||!hasNodes(items[0])){notify('Вибери одну фігуру.');return;}
-    gestures.cancel();setTool('add-node');closePanel();render();
+    gestures.interrupt();setTool('add-node');closePanel();render();
   }
   const addNode=nodeButton('node-add','Додати','Додати вузол на контурі',toggleNodeInsertion);
   const deleteNode=nodeAction('node-delete','Видалити','Видалити вибраний вузол',object=>{
@@ -506,7 +650,7 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
   function syncNodeControls(items){
     const editing=tool==='nodes'||tool==='add-node';
     const object=items.length===1&&hasNodes(items[0])?items[0]:null;
-    nodeEntry.disabled=!object;
+
     nodeControls.hidden=!editing;
     if(!editing){nodeMore.open=false;return;}
     const path=object?contour({...object}):null;
@@ -536,14 +680,14 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
       object?'Торкнися вузла або перетягни його.':'Торкнися фігури, щоб побачити вузли.';
     if(nodeHint.textContent!==hint)nodeHint.textContent=hint;
   }
-  const objectActions=el('div',{},actionRow(button('Копіювати',()=>clip('copy')),button('Вирізати',()=>clip('cut')),
+  const objectActions=el('div',{},nudgeRow,actionRow(button('Копіювати',()=>clip('copy')),button('Вирізати',()=>clip('cut')),
     button('Вставити',()=>clip('paste')),fromSelection('Дублювати',items=>paste(items,true)),fromSelection('Видалити',remove),editText),
     section('Розмір і положення',el('div',{className:'vector-fields'},
       geometryField('x','X','number',{min:-10000,max:10000,step:'any'}),geometryField('y','Y','number',{min:-10000,max:10000,step:'any'}),
       geometryField('w','Ширина','number',{min:1,max:10000,step:'any'}),geometryField('h','Висота','number',{min:1,max:10000,step:'any'}),
       geometryField('angle','Кут','number',{min:-360,max:360,step:'any'}),geometryField('label','Назва','text',{maxlength:80})),
       actionRow(fromSelection('Віддзеркалити ↔',items=>reflectSelection(items,'x')),fromSelection('Віддзеркалити ↕',items=>reflectSelection(items,'y')))),
-    arrange,ordering,actionRow(fromSelection(nodeCaption('contour','У контур'),items=>{
+    arrange,ordering,booleanActions,actionRow(button('Копіювати стиль',copyStyle),pasteLook),actionRow(fromSelection(nodeCaption('contour','У контур'),items=>{
       for(const object of items)contour(object,true);
       clearNodes();setTool('nodes');closePanel();
     })));
@@ -562,29 +706,37 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
       [doc.layers[current],doc.layers[next]]=[doc.layers[next],doc.layers[current]];
     });
   }
+  function pickObject(object,focus=false){
+    if(!endPath())return;
+    setTool('select');select(object.id,false,focus);render();
+    if(focus)focusSelection();
+  }
   function renderLayers(){
     const current=layer();
     layerName.value=current.name;layerOpacity.value=Math.round(current.opacity*100);
     layerList.replaceChildren(...[...doc.layers].reverse().map(item=>el('div',{
       className:'vector-layer'+(item.id===current.id?' is-selected':'')},
-      button((item.image?'▧ ':'')+item.name,()=>{layerId=item.id;render();},{className:'vector-layer-name','aria-pressed':item.id===current.id}),
-      icon(item.hidden?'○':'●',item.hidden?'Показати шар':'Сховати шар',()=>change(()=>{item.hidden=!item.hidden;})),
-      icon(item.locked?'🔒':'◇',item.locked?'Розблокувати шар':'Заблокувати шар',()=>change(()=>{item.locked=!item.locked;})))));
+      button([toolSymbol(item.image?'Image':'Layers'),el('span',{},item.name)],()=>{layerId=item.id;render();},{className:'vector-layer-name','aria-pressed':item.id===current.id}),
+      icon(item.hidden?'EyeOff':'Eye',item.hidden?'Показати шар':'Сховати шар',()=>change(()=>{item.hidden=!item.hidden;})),
+      icon(item.locked?'Lock':'LockOpen',item.locked?'Розблокувати шар':'Заблокувати шар',()=>change(()=>{item.locked=!item.locked;})))));
     objectsList.replaceChildren(...doc.objects.filter(object=>object.layer===current.id).reverse().map(object=>el('div',
       {className:'vector-layer'+(selectedIds.has(object.id)?' is-selected':'')},
       el('input',{type:'checkbox',checked:selectedIds.has(object.id),disabled:!selectable(object),'aria-label':'Вибрати '+object.label,
         onChange:()=>{select(object.id,true);render();}}),
-      button(object.label,()=>{select(object.id);render();},{className:'vector-layer-name',disabled:!selectable(object)}),
-      icon(object.hidden?'○':'●',object.hidden?'Показати об’єкт':'Сховати об’єкт',()=>change(()=>{object.hidden=!object.hidden;})),
-      icon(object.locked?'🔒':'◇',object.locked?'Розблокувати об’єкт':'Заблокувати об’єкт',()=>change(()=>{object.locked=!object.locked;})))));
+      button([swatchPreview(object),el('span',{},object.label)],()=>pickObject(object),{className:'vector-layer-name',disabled:!selectable(object),title:object.label}),
+      icon('ScanSearch','Наблизити · '+object.label,()=>pickObject(object,true),{disabled:!selectable(object)}),
+      icon(object.hidden?'EyeOff':'Eye',object.hidden?'Показати об’єкт':'Сховати об’єкт',()=>change(()=>{object.hidden=!object.hidden;})),
+      icon(object.locked?'Lock':'LockOpen',object.locked?'Розблокувати об’єкт':'Заблокувати об’єкт',()=>change(()=>{object.locked=!object.locked;})))));
   }
-  panelBodies.set('layers',el('div',{},layerList,el('div',{className:'vector-fields'},
+  const objectsPane=section('Об’єкти шару',objectsList);
+  objectsPane.open=true;
+  panelBodies.set('layers',el('div',{},layerList,objectsPane,el('div',{className:'vector-fields'},
     el('label',{},'Назва',layerName),el('label',{},'Непрозорість',layerOpacity)),
-    actionRow(button('+ Шар',()=>change(()=>{
+    actionRow(button('Шар',()=>change(()=>{
       if(doc.layers.length>=MAX_LAYERS)throw new Error('Максимум '+MAX_LAYERS+' шарів.');
       layerId=uid();doc.layers.push({id:layerId,name:'Векторний шар '+(doc.layers.length+1),hidden:false,locked:false,opacity:1});
       selectedIds.clear();
-    })),button('↑ Вище',()=>replaceLayer(1)),button('↓ Нижче',()=>replaceLayer(-1)),
+    })),button('Вище',()=>replaceLayer(1)),button('Нижче',()=>replaceLayer(-1)),
     fromSelection('Перенести вибране сюди',items=>{if(canDraw())for(const object of items)object.layer=layer().id;}),
     button('Видалити шар',()=>change(()=>{
       if(doc.layers.length===1)throw new Error('Залиш хоча б один шар.');
@@ -592,23 +744,38 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
       doc.objects=doc.objects.filter(object=>object.layer!==layerId);
       doc.layers=doc.layers.filter(item=>item.id!==layerId);
       layerId=layer().id;selectedIds.clear();clearNodes();
-    }))),section('Об’єкти шару',objectsList)));
+    })))));
 
   const pageW=el('input',{type:'number',min:160,max:2400,'aria-label':'Ширина полотна'}),
     pageH=el('input',{type:'number',min:160,max:2400,'aria-label':'Висота полотна'});
   const background=el('input',{type:'color','aria-label':'Колір фону',onChange:()=>change(()=>{doc.background=background.value;})});
   const transparent=el('input',{type:'checkbox','aria-label':'Прозорий фон',onChange:()=>change(()=>{doc.transparent=transparent.checked;})});
   const pagePanel=el('div',{});
-  function pageFields(){pageW.value=doc.width;pageH.value=doc.height;background.value=doc.background==='none'?'#ffffff':doc.background;transparent.checked=doc.transparent;}
-  const undoButton=icon('↶','Скасувати дію',()=>travel('undo')),redoButton=icon('↷','Повторити дію',()=>travel('redo'));
-  pagePanel.append(el('div',{className:'vector-fields'},el('label',{},'Ширина',pageW),el('label',{},'Висота',pageH),
+  function pageFields(){template.value=String(presets.findIndex(([,w,h])=>w===doc.width&&h===doc.height));if(template.selectedIndex<0)template.value='';pageW.value=doc.width;pageH.value=doc.height;background.value=doc.background==='none'?'#ffffff':doc.background;transparent.checked=doc.transparent;}
+  const undoButton=icon('Undo2','Скасувати дію',()=>travel('undo')),redoButton=icon('Redo2','Повторити дію',()=>travel('redo'));
+  const gridStep=el('input',{type:'number',value:options.step,min:2,max:500,'aria-label':'Крок сітки, px',
+    onChange:()=>{
+      if(gridStep.value&&gridStep.validity.valid){options.step=+gridStep.value;renderCanvas();}
+      else gridStep.value=options.step;
+    }});
+  const presets=[['А4 · книжкова',794,1123],['А4 · альбомна',1123,794],['Квадрат',1080,1080],
+    ['Листівка',1200,800],['Логотип',512,512],['Класичне',960,640]];
+  const template=el('select',{'aria-label':'Шаблон полотна',onChange:()=>{
+    const preset=presets[Number(template.value)];
+    if(template.value!==''&&preset){pageW.value=preset[1];pageH.value=preset[2];}
+  }},el('option',{value:''},'Власний розмір'),...presets.map(([name,w,h],i)=>el('option',{value:i},name+' · '+w+' × '+h)));
+  pagePanel.append(field('Шаблон полотна',template),el('div',{className:'vector-fields'},el('label',{},'Ширина',pageW),el('label',{},'Висота',pageH),
     el('label',{},'Колір фону',background),el('label',{},'Прозорий фон',transparent)),
     button('Застосувати',()=>change(()=>{
       if(!pageW.value||!pageH.value||!pageW.validity.valid||!pageH.validity.valid)throw new Error('Розмір полотна від 160 до 2400 пікселів.');
       doc.width=Number(pageW.value);doc.height=Number(pageH.value);fit();
     })));
+  pagePanel.append(section('Сітка й напрямні',field('Крок сітки, px',gridStep),actionRow(
+    option('grid','Grid3X3','Сітка',true),option('gridSnap','Grid3X3','Прив’язка до сітки',true),
+    option('snap','Magnet','Прив’язка до об’єктів',true))));
+  pagePanel.lastChild.open=true;
   panelBodies.set('page',pagePanel);
-  panel.append(el('header',{className:'vector-panel-header'},selectionLabel,icon('×','Закрити панель',closePanel,{className:'vector-panel-close'})),
+  panel.append(el('header',{className:'vector-panel-header'},selectionLabel,icon('X','Закрити панель',closePanel,{className:'vector-panel-close'})),
     panelNav,panelContent);
   function reset(next,stored,filename,position){
     doc=next;committed=clone(doc);record=stored;name.value=filename;
@@ -646,44 +813,141 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
       }finally{URL.revokeObjectURL(url);}
     });
   }});
-  const fileMenu=el('details',{className:'vector-file-menu'},el('summary',{},'Файл'),el('div',{className:'vector-file-actions'},
-    button('+ Новий',()=>run(()=>reset(blank(),undefined,'Мій малюнок.svg'))),
-    button('Відкрити SVG',()=>input.click()),
-    button('Растрове зображення як шар',()=>imageInput.click()),
+  const save=()=>run(async()=>{if(!record&&!autosave.dirty())autosave.change();await autosave.flush();},{flush:false});
+  function exportFile(){
+    if(!endPath())return;
+    try{exportDrawing(host,doc,filename());}catch(error){notify(error.message);}
+  }
+  function showHistory(){
+    if(!endPath())return;
+    const current=undo.length;
+    const entries=['Початок історії',...undo.map(o=>historyNames.get(o)),...redo.slice().reverse().map(o=>historyNames.get(o))];
+    const list=el('div',{className:'vs-history'});
+    const box=dialog(host,'Історія змін',list);
+    entries.forEach((title,i)=>list.append(labeled(i===current?'Check':i<current?'Undo2':'Redo2',i+' · '+title,()=>{
+      box.close();
+      for(let n=0;n<Math.abs(current-i);n++)travel(current>i?'undo':'redo',false);
+      render();fit();
+    },{'aria-pressed':String(i===current)})));
+    list.children[current].scrollIntoView({block:'nearest'});
+  }
+  const github=location.protocol==='https:'&&location.hostname.endsWith('.github.io');
+  const theme=icon('Moon','Змінити тему',()=>applyTheme(host.dataset.theme!=='dark'),{className:'vs-theme'});
+  function applyTheme(dark){
+    host.dataset.theme=dark?'dark':'light';theme.replaceChildren(toolSymbol(dark?'Sun':'Moon'));
+    theme.title=dark?'Світла тема':'Темна тема';theme.setAttribute('aria-label',theme.title);prefs.set('dark',dark);
+  }
+  applyTheme(prefs.get('dark',false));
+  function setFull(value){
+    fullscreen=value;host.classList.toggle('vs-full',value);
+    fullBtn.setAttribute('aria-pressed',String(value));fullBtn.replaceChildren(toolSymbol(value?'Minimize':'Maximize'));
+    fullBtn.title=value?'Повернути панелі':'На весь екран';fullBtn.setAttribute('aria-label',fullBtn.title);
+    if(!value&&document.fullscreenElement===host)document.exitFullscreen?.().catch(()=>{});
+    if(value){closeMenus();closePanel();host.requestFullscreen?.().catch(()=>{});}
+  }
+  const fullBtn=icon('Maximize','На весь екран',()=>setFull(!fullscreen),{className:'vs-full-button'});
+  host.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement&&fullscreen)setFull(false);});
+  const menuBox=el('div',{className:'vector-file-actions'},
+    button('Новий',()=>run(()=>reset(blank(),undefined,'Мій малюнок.svg'))),
+    button('Відкрити SVG',()=>input.click()),button('Растрове зображення як шар',()=>imageInput.click()),
+    button('Зберегти',save),button('Історія змін',showHistory),
     button('Експорт SVG',()=>run(()=>download(serialize(doc),filename()),{flush:false})),
     button('Експорт шару SVG',()=>run(()=>{
       const item=layer(),title=safeName(item.name)||'Шар';
       download(serialize({...doc,transparent:true,layers:[item],objects:doc.objects.filter(object=>object.layer===item.id)}),title+'.svg');
     },{flush:false})),
-    button('Експорт PNG',()=>run(async()=>download(await pngBlob(doc),filename().replace(/\.svg$/i,'.png')),{flush:false})),
-    href('Растровий редактор','#editor/raster')));
+    button('Експорт PNG',exportFile),github?button('Поділитися',exportFile):null,
+    labeled('Maximize','На весь екран',()=>setFull(!fullscreen)),
+    labeled('Moon','Світла або темна тема',()=>theme.click()),
+    labeled('CircleHelp','Керування й клавіші',showHelp),
+    href([toolSymbol('raster'),'Растровий редактор'],'#editor/raster'));
+  const fileMenu=el('details',{className:'vector-file-menu'},el('summary',{'aria-label':'Файл',title:'Файл'},toolSymbol('Folder'),el('span',{},'Файл')),menuBox);
   fileMenu.addEventListener('click',event=>{if(event.target.closest('button,a'))fileMenu.open=false;});
-  const save=()=>run(async()=>{if(!record&&!autosave.dirty())autosave.change();await autosave.flush();},{flush:false});
-  const top=el('header',{className:'vector-topbar'},href('←','#catalog',{'aria-label':'До каталогу'}),name,
-    icon('✓','Зберегти',save,{className:'primary'}),fileMenu,guideFor(fileId),input,imageInput);
-  name.addEventListener('input',()=>autosave.change());
-  const navigationHelp=el('details',{className:'vector-navigation-help'},el('summary',{'aria-label':'Як керувати робочим полем',title:'Керування робочим полем'},'?'),
-    el('div',{className:'vector-navigation-popover'},el('strong',{},'Робоче поле'),
-      el('p',{},'Коліщатко — масштаб біля курсора.'),
-      el('p',{},'Пробіл + перетягування або середня кнопка миші — переміщення поля.'),
-      el('p',{},'На сенсорному екрані: два пальці — масштабування та переміщення.'),
-      el('p',{},'0 — умістити полотно; 1 — 100%; + / − — змінити масштаб.')));
-  const inspectorToggle=icon(toolSymbol('inspector'),'Сховати або показати властивості',()=>{
+  function showHelp(){
+    dialog(host,'Керування й клавіші',...[
+      'Коліщатко або два пальці змінюють масштаб. Пробіл і миша або два пальці пересувають полотно.',
+      'F наближає вибране. 0 уміщує все полотно. 1 відновлює 100%.',
+      'Дрібні деталі зручно знайти у «Шарах». Натисни лупу біля назви. Для точного зсуву об’єкта або вузла використовуй стрілки на вкладці «Дії».',
+      'Унизу зліва на телефоні можна ввімкнути вибір кількох об’єктів, збереження пропорцій та закріплення інструмента.',
+      'Правий клік або тривале натискання на об’єкт відкриває дії. Стрілки переміщують на 1 px, Shift і стрілки — на 10 px.',
+      'V — вибір, N — вузли, R — прямокутник, E — еліпс, T — текст, B — Безьє, H — рука.',
+      'Shift зберігає пропорції. Alt тимчасово вимикає прив’язки. На телефоні закріпи пропорції кнопкою біля масштабу.',
+      'Ctrl+D дублює, Ctrl+G групує, Ctrl+Shift+G розгруповує, Ctrl+Z скасовує дію або останню точку контуру.',
+      'Вибери колір знизу для заливки. Shift і колір змінюють контур. Для отворів у фігурі вибери два об’єкти й команду «Дії → Операції з контурами → Різниця».'
+    ].map(text=>el('p',{},text)));
+  }
+  const inspectorToggle=icon('PanelRight','Сховати або показати властивості',()=>{
     desktopPanelOpen=!desktopPanelOpen;syncPanel();
-  },{className:'vector-inspector-toggle','aria-pressed':'false','aria-expanded':'true','aria-controls':'vector-inspector'});
-  const zoomBar=el('div',{className:'vector-zoom'},undoButton,redoButton,
-    icon('−','Зменшити масштаб',()=>zoomAtCenter(zoom/1.25)),zoomLabel,icon('+','Збільшити масштаб',()=>zoomAtCenter(zoom*1.25)),
-    icon('⊡','Умістити полотно',fit),icon('1:1','Масштаб 100%',()=>zoomAtCenter(1)),navigationHelp,inspectorToggle,
-    href(toolSymbol('raster'),'#editor/raster',{className:'button vector-switch',title:'Растровий редактор','aria-label':'Растровий редактор'}));
-  const workspace=el('div',{className:'vector-workspace'},zoomBar,nodeControls,viewport,pathActions);
-  host.append(top,el('div',{className:'vector-tool-shelf'},toolTabs,tools),el('div',{className:'vector-layout'},workspace,panel),phoneNav,status);
+  },{className:'vector-inspector-toggle','aria-pressed':'false','aria-expanded':'true','aria-controls':panel.id});
+  const top=el('header',{className:'vector-topbar'},
+    href(toolSymbol('ArrowLeft'),'#catalog',{'aria-label':'До каталогу',title:'До каталогу'}),
+    fileMenu,name,status,guideFor(fileId),undoButton,redoButton,
+    icon('History','Історія змін',showHistory,{className:'vs-history-open'}),theme,fullBtn,
+    labeled('Download','Експорт',exportFile,{className:'vs-export primary'}),input,imageInput);
+  name.addEventListener('input',()=>autosave.change());
+  const focusButton=icon('ScanSearch','Наблизити вибране (F)',focusSelection,{className:'vs-focus'});
+  const zoomBar=el('div',{className:'vector-zoom'},
+    icon('Minus','Зменшити масштаб',()=>zoomAtCenter(zoom/1.25)),
+    button(zoomLabel,()=>zoomAtCenter(1),{title:'Масштаб 100%','aria-label':'Масштаб 100%'}),
+    icon('Plus','Збільшити масштаб',()=>zoomAtCenter(zoom*1.25)),
+    icon('Scan','Умістити полотно',fit),focusButton);
+  const precision=el('div',{className:'vs-precision'},multiple,constrain,pin,option('snap','Magnet','Прив’язка до об’єктів'),
+    option('grid','Grid3X3','Сітка'),icon('CircleHelp','Керування й клавіші',showHelp),inspectorToggle);
+  const bar=el('div',{className:'vs-bottom'},toolHint,quickStyle.footer,precision,zoomBar);
+  const workspace=el('div',{className:'vector-workspace'},nodeControls,viewport,pathActions);
+  const menu=el('div',{className:'vs-context',hidden:true,'aria-label':'Дії з об’єктом'});
+  const loupe=svg('svg',{class:'vs-loupe','aria-hidden':'true'},svg('use',{href:'#vector-artwork'}));
+  loupe.append(svg('g',{fill:'none'},...['white','#5434cc'].map((stroke,i)=>
+    svg('path',{stroke,'stroke-width':i ? .65 : 1.4,d:'M-5 0h3 M2 0h3 M0 -5v3 M0 2v3'}))));
+  loupe.style.display='none';
+  function showLoupe(p,e){
+    if(!p||!coarse.matches&&e.pointerType!=='touch'){loupe.style.display='none';return;}
+    const size=42/zoom;
+    loupe.lastChild.setAttribute('transform','translate('+p.x+' '+p.y+') scale('+(1/zoom)+')');
+    loupe.setAttribute('viewBox',[p.x-size/2,p.y-size/2,size,size].join(' '));
+    const rect=host.getBoundingClientRect(),x=e.clientX-rect.x,y=e.clientY-rect.y;
+    loupe.style.left=Math.max(3,Math.min(rect.width-111,x-54))+'px';
+    loupe.style.top=(y>163?y-155:Math.min(rect.height-110,y+40))+'px';loupe.style.display='block';
+  }
+  function closeMenus(except){
+    if(!fileMenu.contains(except))fileMenu.open=false;
+    if(!nodeMore.contains(except))nodeMore.open=false;
+    if(!moreTools.contains(except)&&!moreBtn.contains(except)){moreTools.hidden=true;moreBtn.setAttribute('aria-expanded','false');}
+    if(!menu.contains(except))menu.hidden=true;
+  }
+  function contextMenu(x,y){
+    closeMenus();
+    const items=selected(),one=items.length===1?items[0]:null;
+    const choices=[
+      ['ScanSearch','Наблизити вибране',focusSelection,!!items.length],
+      ['CopyPlus','Дублювати',()=>change(()=>paste(selected(),true)),!!items.length],
+      ['Copy','Копіювати',()=>clip('copy'),!!items.length],['Clipboard','Вставити',()=>clip('paste'),!!clipboard.length],
+      ['Paintbrush','Копіювати стиль',copyStyle,!!items.length],['PaintBucket','Вставити стиль',applyStyle,!!items.length&&!!copiedStyle],
+      ['Group','Згрупувати',()=>change(()=>group(items,true)),items.length>1],['Ungroup','Розгрупувати',()=>change(()=>group(items,false)),items.some(o=>o.group)],
+      ['nodes','Вузли',()=>activateTool('nodes'),hasNodes(one)],['Type','Редагувати текст',()=>toText(one),one?.type==='text'],
+      ['Trash2','Видалити',()=>change(()=>remove(items)),!!items.length],['Scan','Виділити все',selectAll,true]
+    ];
+    menu.replaceChildren(...choices.filter(c=>c[3]).map(([mark,label,action])=>labeled(mark,label,()=>{closeMenus();action();})));
+    menu.hidden=false;
+    const r=host.getBoundingClientRect();
+    menu.style.left=Math.max(4,Math.min(x-r.left,r.width-menu.offsetWidth-6))+'px';
+    menu.style.top=Math.max(4,Math.min(y-r.top,r.height-menu.offsetHeight-6))+'px';
+    menu.firstElementChild.focus({preventScroll:true});
+  }
+  function selectAll(){if(!endPath())return;setTool('select');selectArea(doc.objects.map(o=>o.id));render();}
+  host.addEventListener('pointerdown',e=>{
+    const dismiss=fileMenu.open||!moreTools.hidden||!menu.hidden||nodeMore.open;
+    closeMenus(e.target);
+    if(dismiss&&viewport.contains(e.target)){e.stopPropagation();e.preventDefault();}
+  },true);
+  host.append(top,tools,workspace,panel,phoneNav,bar,moreTools,menu,loupe);
   root.append(host);document.body.classList.add('vector-focus-mode');
   gestures=bindCanvas(canvas,viewport,{doc:()=>doc,tool:()=>tool,style:()=>({...defaults,layer:layer().id}),
-    selected,select,selectArea,multiSelect:()=>multiSelect,canDraw,setTool,render,commit,zoom:()=>zoom,
+    options,context:contextMenu,loupe:showLoupe,selected,select,selectArea,multiSelect:()=>multiSelect,canDraw,setTool,render,commit,zoom:()=>zoom,
     setNode,restore:value=>{doc=value;},blocked:()=>busy,notify,pathChanged,
     objectAdded:id=>toText(doc.objects.find(item=>item.id===id)),
     objectActivated:activateObject});
-  navigation=bindNavigation(viewport,canvas,{current:()=>zoom,zoom:changeZoom,cancel:()=>gestures.cancel(),
+  navigation=bindNavigation(viewport,canvas,{current:()=>zoom,zoom:changeZoom,cancel:()=>gestures.interrupt(),
     blocked:()=>busy,drawing:()=>gestures.active(),pan:()=>tool==='hand',changed:()=>{autoFit=false;}});
   const setHeight=()=>host.style.setProperty('--vector-height',(window.visualViewport?.height||innerHeight)+'px');
   setHeight();window.addEventListener('resize',setHeight);window.visualViewport?.addEventListener('resize',setHeight);
@@ -693,7 +957,11 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
       if(disposed||gestures.active()||navigation.active())return;
       if(autoFit)fit();
       else {
-        const position=getPosition();setZoom(zoom);centerView(position.centerX,position.centerY);
+        // Keep the same drawing point centered as a panel opens, closes or changes sides.
+        const position=getPosition();
+        const dx=((viewSize?.w??viewport.clientWidth)-viewport.clientWidth)/2;
+        const dy=((viewSize?.h??viewport.clientHeight)-viewport.clientHeight)/2;
+        setZoom(zoom);centerView(position.centerX+dx/zoom,position.centerY+dy/zoom);
       }
     });
   });
@@ -709,6 +977,7 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
       if(!color){notify('У цій точці прозоре полотно.');return;}
       change(()=>{
         const items=selected();
+        quickStyle.remember(color);
         for(const object of items.length?items:[defaults]){object.fill=color;object.fillMode='solid';}
       });
     }catch(error){if(!disposed)notify(error.message);}
@@ -718,26 +987,36 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
   });
   host.addEventListener('keydown',event=>{
     if(busy||event.defaultPrevented||event.target.closest('input,textarea,select,dialog'))return;
-    const key=event.key.toLowerCase(),command=event.ctrlKey||event.metaKey;
+    const key=(/^Key[A-Z]$/.test(event.code)?event.code.slice(3):event.key).toLowerCase(),command=event.ctrlKey||event.metaKey;
     if(!event.altKey&&['+','=','-','0','1'].includes(key)){
       event.preventDefault();
       if(key==='0')fit();else zoomAtCenter(key==='1'?1:zoom*(key==='-'?1/1.25:1.25));
       return;
     }
     if(!command&&!event.altKey&&Object.hasOwn(shortcuts,key)){
-      const next=shortcuts[key],group=toolGroups.find(([, , keys])=>keys.includes(next))[0];
-      event.preventDefault();showToolGroup(group);activateTool(next);return;
+      event.preventDefault();activateTool(shortcuts[key]);return;
+    }
+    if(!command&&!event.altKey&&key==='f'){event.preventDefault();focusSelection();return;}
+    if(command&&['a','d','g'].includes(key)){
+      event.preventDefault();if(event.repeat||!endPath())return;
+      if(key==='a')selectAll();
+      else if(key==='d'&&selected().length)change(()=>paste(selected(),true));
+      else if(key==='g')change(()=>group(selected(),!event.shiftKey));
+      return;
     }
     if(command&&key==='s'){event.preventDefault();save();}
     if(command&&key==='z'){event.preventDefault();travel(event.shiftKey?'redo':'undo');}
     if(command&&key==='y'){event.preventDefault();travel('redo');}
     if(command&&['c','x','v'].includes(key)){event.preventDefault();clip({c:'copy',x:'cut',v:'paste'}[key]);}
     if(event.key==='Escape'){
-      if(nodeMore.open){nodeMore.open=false;moreSummary.focus({preventScroll:true});return;}
+      if(fileMenu.open||!menu.hidden||!moreTools.hidden||nodeMore.open){
+        closeMenus();canvas.focus({preventScroll:true});return;
+      }
+      if(fullscreen){setFull(false);return;}
       if(gestures.hasPath?.()){gestures.cancel();return;}
       closePanel();selectedIds.clear();clearNodes();setTool('select');render();
     }
-    if(event.key==='Delete'&&selected().length){
+    if(['Delete','Backspace'].includes(event.key)&&selected().length&&!gestures.hasPath()){
       event.preventDefault();
       if(tool==='nodes'||tool==='add-node'){if(!deleteNode.disabled)deleteNode.click();}
       else change(()=>remove(selected()));
@@ -746,13 +1025,16 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
     if(delta&&selected().length){
       event.preventDefault();
       const step=event.shiftKey?10:1;
-      change(()=>{for(const object of selected()){object.x+=delta[0]*step;object.y+=delta[1]*step;}});
+      nudge(delta[0]*step,delta[1]*step);
     }
   });
-  const leave=event=>{if(autosave.dirty()||busy){event.preventDefault();event.returnValue='';}};
+  const leave=event=>{if(autosave.dirty()||busy||gestures.hasPath()){event.preventDefault();event.returnValue='';}};
   window.addEventListener('beforeunload',leave);phoneLayout.addEventListener('change',switchPanelLayout);
   syncPanel();setTool(tool);render();
-  const frame=requestAnimationFrame(()=>{if(!record)fit();});
+  const frame=requestAnimationFrame(()=>{
+    if(!record)fit();
+    if(root===document.activeElement)canvas.focus({preventScroll:true});
+  });
   if(fileId)run(async()=>{
     const file=await fs.getFile(fileId);
     if(!file)throw new Error('Файл уже видалено.');
@@ -762,7 +1044,7 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
     getResumePosition(id){if(record?.id===id)return getPosition();},
     async canLeave(){
       if(busy)return false;
-      gestures.cancel();
+      if(!endPath())return false;gestures.interrupt();
       try{await autosave.flush();return true;}
       catch{return confirm('Малюнок не збережено. Вийти й втратити зміни?');}
     },

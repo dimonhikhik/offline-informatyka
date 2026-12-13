@@ -165,8 +165,10 @@ export function bindNavigation(viewport,canvas,api){
   listen(viewport,'wheel',wheel,{passive:false});
   listen(viewport,'pointerdown',down,captureOptions);
   listen(viewport,'pointermove',move,captureOptions);
-  listen(viewport,'pointerup',up,captureOptions);
-  listen(viewport,'pointercancel',up,captureOptions);
+  // A long press can open a menu under the finger and release canvas capture.
+  // End the tracked contact even when the final event lands outside the viewport.
+  listen(win,'pointerup',up,captureOptions);
+  listen(win,'pointercancel',up,captureOptions);
   listen(viewport,'lostpointercapture',event=>{
     if(event.target===viewport&&captured.has(event.pointerId))up(event);
   },true);

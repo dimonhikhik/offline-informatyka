@@ -2,7 +2,7 @@ export const LIMIT = 300;
 export const DEFAULT_LAYER = 'vector-1';
 export const MAX_LAYERS = 40;
 const IMAGE_LIMIT = 9000000;
-export const labels = {rect:'Прямокутник',ellipse:'Еліпс',line:'Лінія',polygon:'Багатокутник',curve:'Крива',text:'Текст'};
+export const labels = {compound:'Складений контур',rect:'Прямокутник',ellipse:'Еліпс',line:'Лінія',polygon:'Багатокутник',curve:'Крива',text:'Текст'};
 export const FONT_FAMILIES = {
   'sans-serif':'Без зарубок',serif:'Із зарубками',monospace:'Моноширинний',
   Arial:'Arial',Georgia:'Georgia','Times New Roman':'Times New Roman','Courier New':'Courier New',Verdana:'Verdana'
@@ -102,6 +102,7 @@ export function validate(raw) {
     }
     return {id,name,hidden:layer.hidden===true,locked:layer.locked===true,opacity:num(layer.opacity??1,0,1),image};
   });
+  let ringPoints=0;
   const ids=new Set();
   const objects=raw.objects.map(o=>{
     if(!o || !Object.hasOwn(labels,o.type))fail();
@@ -118,6 +119,26 @@ export function validate(raw) {
     if(o.meshColors!=null){
       if(!Array.isArray(o.meshColors)||o.meshColors.length!==4)fail();
       meshColors=o.meshColors.map(value=>color(value,false));
+    }
+    const extra={};
+    if(o.type==='rect'&&o.radius!=null)extra.radius=num(o.radius,0,5000);
+    if(o.type==='compound'){
+      if(!Array.isArray(o.rings)||!o.rings.length||o.rings.length>2048)fail();
+      extra.rings=o.rings.map(ring=>{
+        if(!Array.isArray(ring)||ring.length<3||ring.length>8192||(ringPoints+=ring.length)>64000)fail();
+        return ring.map(p=>{
+          if(!Array.isArray(p)||p.length!==2)fail();
+          return [num(p[0],0,1),num(p[1],0,1)];
+        });
+      });
+    }
+    if(o.preset!=null){
+      extra.preset=choice(o.preset,o.type==='polygon'?['polygon','star']:o.type==='line'?['spiral']:[]);
+      if(!Number.isInteger(o.sides))fail();
+      extra.sides=o.preset==='spiral'?num(o.sides,1,8):num(o.sides,3,48);
+    }
+    if(['line','curve'].includes(o.type))for(const key of ['arrowStart','arrowEnd']){
+      if(o[key]!=null)extra[key]=choice(o[key],['none','triangle','open','dot','square']);
     }
     const text=str(o.text,4000);
     const textFields=o.type==='text'?{
@@ -137,7 +158,7 @@ export function validate(raw) {
       strokeCap:choice(o.strokeCap??'round',['butt','round','square']),
       strokeJoin:choice(o.strokeJoin??'round',['miter','round','bevel']),
       opacity:num(o.opacity,0,1),gradient:fillMode==='linear',bevel:o.bevel===true,shadow:o.shadow===true,shadowColor:color(o.shadowColor??'#000000',false),
-      text,...textFields,group:str(o.group,40),hidden:o.hidden===true,locked:o.locked===true,nodeTypes,
+      text,...textFields,...extra,group:str(o.group,40),hidden:o.hidden===true,locked:o.locked===true,nodeTypes,
       points:o.points.map(p=>{if(!Array.isArray(p)||p.length!==2)fail();return [num(p[0],-2,3),num(p[1],-2,3)];})
     };
   });

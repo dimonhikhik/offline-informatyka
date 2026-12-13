@@ -1,8 +1,8 @@
+import { button } from './studio.js';
 import { el } from '../../components/ui.js';
 import { clone,FONT_FAMILIES,paintMode } from './model.js';
 import { toolSymbol } from './icons.js';
 
-const button = (text, onClick, attrs={}) => el('button',{type:'button',onClick,...attrs},text);
 const options = values => Object.entries(values).map(([value,label])=>el('option',{value},label));
 const label = (text,input) => el('label',{},text,input);
 const grid = (...children) => el('div',{className:'vector-fields'},...children);
@@ -78,7 +78,7 @@ export function formatPanel({selected,defaults,change,editDirection,pickFill}) {
       if(colors)apply(o=>{o[kind+'Stops']=colors.map((color,index)=>({color,offset:index/(colors.length-1)}));});
       preset.value='';
     }},...options({'':'Обрати…',sunset:'Помаранчевий',blue:'Блакитний',gray:'Чорно-білий'}));
-    const addStop=button('+ Точка',()=>apply(o=>{
+    const addStop=button([toolSymbol('Plus'),'Точка'],()=>apply(o=>{
       const list=stopsFor(o,kind);
       if(list.length>=24)return;
       let index=0;
@@ -87,7 +87,7 @@ export function formatPanel({selected,defaults,change,editDirection,pickFill}) {
       list.push({offset:(left.offset+right.offset)/2,color:right.color});
       o[kind+'Stops']=list;
     }));
-    const edit=button('↗ Напрямок',()=>editDirection(kind));
+    const edit=button([toolSymbol('ArrowUpRight'),'Напрямок'],()=>editDirection(kind));
     const gradient=el('div',{},grid(label('Шаблон',preset),spread),stops,el('div',{className:'vector-small-actions'},addStop,edit));
     fields.push(()=>{
       const o=current(),active=o[kind]==='none'?'none':paintMode(o,kind);
@@ -115,7 +115,7 @@ export function formatPanel({selected,defaults,change,editDirection,pickFill}) {
             {disabled:list.length<=2,'aria-label':'Видалити точку '+(i+1)}));
       }));
     });
-    return el('details',{open:kind==='fill'},el('summary',{},title),colors,picker,pattern,mesh,gradient,
+    return el('details',{open:false},el('summary',{},title),colors,picker,pattern,mesh,gradient,
       kind==='stroke'?grid(
         field('Товщина','strokeWidth','number',{min:0,max:50,step:.5}),
         choice('Лінія','strokeDash',{solid:'Суцільна',dash:'Штрихи',dot:'Крапки','dash-dot':'Штрих і крапка'}),
@@ -180,7 +180,7 @@ export function editVectorText(host,object,update){
       fragmentStatus.textContent='Оформлення застосовано.';
     }),button('Очистити оформлення',()=>{runs=[];fragmentStatus.textContent='Оформлення фрагментів очищено.';})),
     fragmentStatus),
-  el('div',{className:'vector-small-actions'},button('Скасувати',()=>dialog.close()),el('button',{type:'submit',className:'primary'},'Готово')));
+  el('div',{className:'vector-small-actions'},button('Скасувати',()=>dialog.close()),el('button',{type:'submit',className:'primary'},toolSymbol('Check'),'Готово')));
   const dialog=el('dialog',{className:'vector-text-dialog'},form);
   dialog.addEventListener('close',()=>dialog.remove(),{once:true});
   host.append(dialog);dialog.showModal();text.focus();text.select();

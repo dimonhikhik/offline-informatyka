@@ -1,10 +1,11 @@
+import { createShape,resizeFrom,snapOffsets } from './geometry.js';
 import { contour,hasNodes,insertNode,moveNode } from './nodes.js';
 import { bounds,clone,shape,localPoint,paintVector,LIMIT } from './model.js';
 import { svg } from './svg.js';
 
 const penTools=new Set(['polyline','bezier','polygon-pen']);
 const freeTools=new Set(['pencil','calligraphy']);
-const drawable=new Set(['rect','ellipse','line','polygon','curve','text']);
+const drawable=new Set(['star','spiral','arrow','rect','ellipse','line','polygon','curve','text']);
 const pathLimit=193;
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const towards=(a,b,value)=>({x:a.x+(b.x-a.x)*value,y:a.y+(b.y-a.y)*value});
@@ -78,15 +79,50 @@ function insidePolygon(point,points){
 }
 
 export function bindCanvas(canvas,viewport,api){
-  let gesture,path,preview,lastTap,lastActivation;
+  let gesture,path,preview,lastTap,lastActivation,pressTimer;
+  let guides={};
+  function snapPoint(p,e){
+    const opt=api.options;
+    if(!opt.gridSnap||e.altKey)return p;
+    return {x:Math.round(p.x/opt.step)*opt.step,y:Math.round(p.y/opt.step)*opt.step};
+  }
+  function nearestItem(e){
+    const target=e.target.closest('[data-id]');
+    const radius=e.pointerType==='touch'?20:9;
+    let nearest=target,best=radius;
+    // An isolated small object can be picked just beyond its painted pixels.
+    // Do not replace a direct hit on another small object.
+    if(target){
+      const r=target.getBoundingClientRect();
+      if(Math.max(r.width,r.height)<radius*2)return target;
+      best=radius*.7;
+    }
+    for(const node of canvas.querySelectorAll('[data-id]:not([data-canvas-locked])')){
+      const r=node.getBoundingClientRect();
+      if(Math.max(r.width,r.height)>radius*2)continue;
+      const gap=Math.hypot(e.clientX-r.x-r.width/2,e.clientY-r.y-r.height/2);
+      if(gap<best){nearest=node;best=gap;}
+    }
+    return nearest;
+  }
+  function context(e){
+    if(api.blocked()||path)return;
+    e.preventDefault();
+    if(gesture)clearGesture();
+    const target=nearestItem(e);
+    if(target&&!api.selected().some(o=>o.id===target.dataset.id))api.select(target.dataset.id);
+    api.render();api.context(e.clientX,e.clientY);
+  }
   function point(e){
     const matrix=canvas.getScreenCTM();
     return matrix?new DOMPoint(e.clientX,e.clientY).matrixTransform(matrix.inverse()):{x:0,y:0};
   }
-  function touchNode(e){
-    let nearest,best=22;
+  function nearestHandle(e,tool){
+    let nearest,best=e.pointerType==='touch'?21:8;
+    const direct=e.target.closest('[data-id]');
+    if(tool==='select'&&direct&&api.selected().some(o=>o.id===direct.dataset.id))return null;
     // Screen coordinates keep a 44px touch target at every zoom and resolve overlapping targets by distance.
-    for(const handle of canvas.querySelectorAll('[data-handle="node"]')){
+    for(const handle of canvas.querySelectorAll('[data-handle]')){
       const box=handle.getBoundingClientRect();
       const gap=Math.hypot(e.clientX-box.x-box.width/2,e.clientY-box.y-box.height/2);
       if(gap>best)continue;
@@ -142,11 +178,23 @@ export function bindCanvas(canvas,viewport,api){
     paintPreview();
   }
   function clearGesture(restore=true){
+    clearTimeout(pressTimer);api.loupe(null);guides={};
     const g=gesture;
     if(!g)return;
     gesture=undefined;
     if(restore&&g.before){api.restore(g.before);api.render();}
     if(canvas.hasPointerCapture(g.id))canvas.releasePointerCapture(g.id);
+  }
+  function interrupt(){
+    clearGesture();lastTap=undefined;
+    if(!path?.nodes.length)path=undefined;
+    pathChanged();
+  }
+  function undoPoint(){
+    if(!path?.nodes.length)return false;
+    path.nodes.pop();
+    if(!path.nodes.length)path=undefined;
+    pathChanged();return true;
   }
   function cancel(){
     clearGesture();
@@ -223,21 +271,22 @@ export function bindCanvas(canvas,viewport,api){
   }
   function down(e){
     if(e.button!==0||gesture||api.blocked())return;
-    const tool=api.tool(),nearby=tool==='nodes'&&e.pointerType==='touch'?touchNode(e):null;
-    // Only node targets extend into the gutter beside the artboard.
+    const tool=api.tool(),nearby=['select','nodes','gradient'].includes(tool)?nearestHandle(e,tool):null;
+    // Allow selection handles to extend into the gutter beside the artboard.
     if(!canvas.contains(e.target)&&!nearby)return;
     const p=point(e),doc=api.doc(),adding=Boolean(e.shiftKey||api.multiSelect?.());
     if(tool==='hand'){
       begin(e,{mode:'pan',client:[e.clientX,e.clientY],scroll:[viewport.scrollLeft,viewport.scrollTop]});
       return;
     }
-    if(penTools.has(tool)){penDown(e,p,tool);return;}
+    canvas.focus({preventScroll:true});
+    if(penTools.has(tool)){penDown(e,snapPoint(p,e),tool);return;}
     if(freeTools.has(tool)){
       if(!canDraw())return;
       begin(e,{mode:'free',tool,style:api.style(),samples:[{x:p.x,y:p.y,pressure:e.pointerType==='pen'?e.pressure:0}]});
       return;
     }
-    const handle=nearby??e.target.closest('[data-handle]'),target=e.target.closest('[data-id]');
+    const handle=nearby??e.target.closest('[data-handle]'),target=['select','nodes'].includes(tool)?nearestItem(e):e.target.closest('[data-id]');
     const item=target?doc.objects.find(o=>o.id===target.getAttribute('data-id')):undefined;
     if(tool==='select-area'||tool==='lasso'||tool==='select'&&!item&&!handle){
       begin(e,{mode:'area',add:adding,lasso:tool==='lasso',start:p,samples:[p]});
@@ -253,7 +302,7 @@ export function bindCanvas(canvas,viewport,api){
         if(chosen.length!==1)return;
         const node=Number(handle.getAttribute('data-node'));
         if(mode==='node')api.setNode(node,adding);
-        begin(e,{mode,node,before:clone(doc),start:p,original:clone(chosen[0]),paint:handle.getAttribute('data-paint'),endpoint:handle.getAttribute('data-endpoint')});
+        begin(e,{mode,node,edge:handle.dataset.edge,before:clone(doc),start:p,original:clone(chosen[0]),paint:handle.getAttribute('data-paint'),endpoint:handle.getAttribute('data-endpoint')});
       }else if(item&&!item.locked){
         if(tool==='nodes'){
           api.select(item.id,false,true);
@@ -263,16 +312,26 @@ export function bindCanvas(canvas,viewport,api){
         if(!api.selected().some(o=>o.id===item.id)){api.render();return;}
         if(tool!=='select'){api.render();e.preventDefault();return;}
         begin(e,{mode:'move',before:clone(doc),start:p,objectId:item.id,originals:clone(api.selected()),adding});
+        if(e.pointerType==='touch'&&!adding){
+          const active=gesture;
+          pressTimer=setTimeout(()=>{
+            if(gesture!==active||gesture.moved)return;
+            clearGesture(false);lastTap=undefined;api.render();api.context(e.clientX,e.clientY);
+          },530);
+        }
       }else{
         if(!adding)api.select(null);
         api.render();return;
       }
     }else if(drawable.has(tool)){
       if(!canDraw())return;
-      const before=clone(doc),o=shape(tool,p.x,p.y,1,1,api.style());
+      const start=snapPoint(p,e),before=clone(doc),o=createShape(tool,start.x,start.y,api.style());
+      if(o.type==='line'&&(o.stroke==='none'||!o.strokeWidth)){
+        o.stroke=strokeColor(o);o.strokeWidth=o.strokeWidth||3;o.strokeMode='solid';
+      }
       if(tool==='text'){o.w=240;o.h=48;o.strokeWidth=0;o.stroke='none';}
       doc.objects.push(o);api.select(o.id);
-      begin(e,{mode:'draw',before,start:p,objectId:o.id});
+      begin(e,{mode:'draw',before,start,objectId:o.id});
     }else return;
     api.render();
   }
@@ -292,7 +351,8 @@ export function bindCanvas(canvas,viewport,api){
       for(const sample of samples?.length?samples:[e])sampled(g,sample);
       paintPreview();e.preventDefault();return;
     }
-    const p=point(e);
+    const p=['draw','resize'].includes(g.mode)?snapPoint(point(e),e):point(e);
+    const constrained=e.shiftKey||api.options.constrain;
     if(g.mode==='pen'){
       if(path.tool==='bezier'&&distance(p,g.node.point)>3/api.zoom())g.node.control=p;
       paintPreview();e.preventDefault();return;
@@ -307,39 +367,41 @@ export function bindCanvas(canvas,viewport,api){
     if(g.mode==='draw'){
       const o=doc.objects.find(o=>o.id===g.objectId);
       let width=dx,height=dy;
-      if(e.shiftKey&&o.type==='line'){
+      if(constrained&&o.type==='line'&&!o.preset){
         const length=Math.hypot(dx,dy),step=Math.PI/4,angle=Math.round(Math.atan2(dy,dx)/step)*step;
         width=Math.cos(angle)*length;height=Math.sin(angle)*length;
-      }else if(e.shiftKey&&['rect','ellipse','polygon'].includes(o.type)){
+      }else if(constrained&&['rect','ellipse','polygon','line'].includes(o.type)){
         const size=Math.max(Math.abs(dx),Math.abs(dy));
         width=Math.sign(dx||1)*size;height=Math.sign(dy||1)*size;
       }
       o.x=Math.min(g.start.x,g.start.x+width);o.y=Math.min(g.start.y,g.start.y+height);
       o.w=Math.max(1,Math.abs(width));o.h=Math.max(1,Math.abs(height));
-      if(o.type==='line')o.points=[
+      if(o.type==='line'&&!o.preset)o.points=[
         [(g.start.x-o.x)/o.w,(g.start.y-o.y)/o.h],
         [(g.start.x+width-o.x)/o.w,(g.start.y+height-o.y)/o.h]
       ];
       if(o.type==='text'&&Math.abs(width)<5&&Math.abs(height)<5){o.w=240;o.h=48;}
     }
     if(g.mode==='move'){
-      if(Math.hypot(dx,dy)>=5/api.zoom())g.moved=true;
+      const gap=Math.hypot(dx,dy)*api.zoom();
+      if(!g.moved&&gap<(g.pointer==='touch'?5:2))return;
+      g.moved=true;clearTimeout(pressTimer);
+      const offset=e.altKey||!api.options.snap&&!api.options.gridSnap?{x:dx,y:dy,guides:{}}:
+        snapOffsets(doc,g.originals,dx,dy,api.options,api.zoom());
+      guides=offset.guides;
       for(const original of g.originals){
         const o=doc.objects.find(item=>item.id===original.id);
-        o.x=Math.max(-9000,Math.min(9000,original.x+dx));
-        o.y=Math.max(-9000,Math.min(9000,original.y+dy));
+        o.x=Math.max(-9000,Math.min(9000,original.x+offset.x));
+        o.y=Math.max(-9000,Math.min(9000,original.y+offset.y));
       }
     }
+    if(['resize','rotate','gradient'].includes(g.mode)&&!g.moved){
+      if(distance(g.clientStart,{x:e.clientX,y:e.clientY})<(g.pointer==='touch'?4:1))return;
+      g.moved=true;
+    }
     if(g.mode==='resize'){
-      const o=doc.objects.find(item=>item.id===g.original.id),a=g.original,r=a.angle*Math.PI/180,c=Math.cos(r),s=Math.sin(r);
-      const q=localPoint(a,p),start=localPoint(a,g.start),fx=a.flipX?-1:1,fy=a.flipY?-1:1;
-      const nextWidth=a.w+q.x-start.x,nextHeight=a.h+q.y-start.y;
-      if(e.shiftKey){
-        const ratio=Math.max(nextWidth/a.w,nextHeight/a.h);
-        o.w=Math.max(5,Math.min(5000,a.w*ratio));o.h=Math.max(5,Math.min(5000,a.h*ratio));
-      }else{o.w=Math.max(5,Math.min(5000,nextWidth));o.h=Math.max(5,Math.min(5000,nextHeight));}
-      const dw=o.w-a.w,dh=o.h-a.h;
-      o.x=a.x+((c*fx-1)*dw-s*fy*dh)/2;o.y=a.y+(s*fx*dw+(c*fy-1)*dh)/2;
+      const o=doc.objects.find(item=>item.id===g.original.id);
+      Object.assign(o,resizeFrom(g.original,g.start,p,g.edge,constrained));
     }
     if(g.mode==='node'){
       if(!g.nodeStart){
@@ -357,7 +419,7 @@ export function bindCanvas(canvas,viewport,api){
       const o=doc.objects.find(item=>item.id===g.original.id),cx=o.x+o.w/2,cy=o.y+o.h/2;
       const start=Math.atan2(g.start.y-cy,g.start.x-cx),next=Math.atan2(p.y-cy,p.x-cx);
       const angle=g.original.angle+(next-start)*180/Math.PI;
-      o.angle=((e.shiftKey?Math.round(angle/15)*15:angle)%360+540)%360-180;
+      o.angle=((constrained?Math.round(angle/15)*15:angle)%360+540)%360-180;
     }
     if(g.mode==='gradient'&&['fill','stroke'].includes(g.paint)&&['1','2'].includes(g.endpoint)){
       const o=doc.objects.find(item=>item.id===g.original.id),q=localPoint(o,p),key=g.paint+'Vector';
@@ -366,6 +428,7 @@ export function bindCanvas(canvas,viewport,api){
       vector['y'+g.endpoint]=Math.max(-2,Math.min(3,q.y/o.h));o[key]=vector;
     }
     api.render(false);e.preventDefault();
+    if(g.pointer!=='mouse'&&['move','node','resize','draw','rotate'].includes(g.mode))api.loupe(p,e);
   }
   function finishFree(g,e){
     sampled(g,e);
@@ -443,11 +506,11 @@ export function bindCanvas(canvas,viewport,api){
     }
     if(g.mode==='draw'){
       const o=api.doc().objects.find(o=>o.id===g.objectId);
-      if(o.w<5&&o.h<5){
-        o.w=160;o.h=o.type==='line'?1:110;
-        if(o.type==='line')o.points=[[0,0],[1,0]];
+      if(o.type!=='text'&&Math.hypot(e.clientX-g.clientStart.x,e.clientY-g.clientStart.y)<3){
+        o.w=160;o.h=o.type==='line'&&!o.preset?1:api.options.constrain?160:110;
+        if(o.type==='line'&&!o.preset)o.points=[[0,0],[1,0]];
       }
-      api.setTool('select');
+      if(!api.options.pin)api.setTool('select');
     }
     api.commit(g.before);api.render();
     if(g.mode==='draw'&&api.doc().objects.some(o=>o.id===g.objectId))api.objectAdded?.(g.objectId);
@@ -462,10 +525,10 @@ export function bindCanvas(canvas,viewport,api){
   function finishByKey(e){
     if(e.key==='Enter'&&path){e.preventDefault();finishPath();}
   }
-  const listeners={pointerdown:down,pointermove:move,pointerup:up,pointercancel:pointerCancel,lostpointercapture:pointerCancel,dblclick:finishByClick,keydown:finishByKey};
+  const listeners={contextmenu:context,pointerdown:down,pointermove:move,pointerup:up,pointercancel:pointerCancel,lostpointercapture:pointerCancel,dblclick:finishByClick,keydown:finishByKey};
   for(const [event,callback] of Object.entries(listeners))(event==='pointerdown'?viewport:canvas).addEventListener(event,callback);
   return {
-    cancel,finishPath,hasPath:()=>Boolean(path?.nodes.length),active:()=>Boolean(gesture||path?.nodes.length),
+    cancel,interrupt,undoPoint,finishPath,paintPreview,guides:()=>guides,hasPath:()=>Boolean(path?.nodes.length),active:()=>Boolean(gesture),
     dispose(){
       cancel();
       for(const [event,callback] of Object.entries(listeners))(event==='pointerdown'?viewport:canvas).removeEventListener(event,callback);
