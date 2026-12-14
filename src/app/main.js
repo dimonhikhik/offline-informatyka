@@ -3,7 +3,7 @@ import { help } from '../pages/help.js';
 import { practice } from '../pages/practice.js';
 import { connectionPage } from '../pages/connection.js';
 import { filesPage } from '../pages/files.js';
-import { el,heading,notify } from '../components/ui.js';
+import { el,heading,notify,siteIcon } from '../components/ui.js';
 import { modules } from '../core/module-registry/index.js';
 import * as filesystem from '../core/filesystem/index.js';
 import { hasSiteText,loadContent,refreshSiteTexts } from '../core/content/index.js';
@@ -25,8 +25,8 @@ const contentReady=hosted?Promise.resolve().then(refreshShell):Promise.all([
 window.addEventListener('site-content-changed',refreshShell);
 document.querySelector('.skip').addEventListener('click',event=>{event.preventDefault();root.focus();});
 if(teacherHost){
-  document.querySelector('.site-tools').append(el('a',{href:'#admin',className:'button site-admin-link','data-nav':'admin','aria-label':'Панель учителя'},
-    el('span',{className:'site-icon site-icon-settings','aria-hidden':'true'},'⚙'),el('span',{className:'site-tool-label'},'Панель учителя')));
+  document.querySelector('.site-tools').append(el('a',{href:'#admin',className:'button site-admin-link',title:'Панель учителя','data-nav':'admin','aria-label':'Панель учителя'},
+    siteIcon('settings'),el('span',{className:'site-tool-label'},'Панель учителя')));
 }
 const recentWorkKey='offline-informatyka.recent-work';
 history.scrollRestoration='manual';

@@ -21,13 +21,13 @@ export const menuArt = {
   browser:['Навчальний браузер','Навчальні сайти, пошук і закладки',331,642,275,154],
 };
 
-const badges={
-  windows:['▦','#9bc8ff'],files:['▤','#ffd499'],archiver:['≡','#ffd499'],settings:['⚙','#a7bdde'],
-  word:['W','#99c1ff'],excel:['X','#9be8b6'],powerpoint:['P','#ffb79f'],access:['A','#f5a9b8'],
-  vector:['◇','#cab5ff'],raster:['▧','#f5aec9'],animation:['▷','#eab7ff'],
-  scratch:['◫','#ffc77e'],python:['Py','#9ed8ff'],'three-d':['⬡','#c0bbff'],
-  audio:['♫','#95e5df'],cloud:['☁','#abd2fa'],browser:['◎','#97ddff']
-};
+// Row order in the bundled 5 × 4 SVG. A local classroom sheet can override it.
+const icons=[
+  'windows','word','excel','powerpoint','vector',
+  'raster','python','browser','access','animation',
+  'scratch','three-d','audio','files','archiver',
+  'settings','cloud'
+];
 
 let requested=false;
 function loadLocalArtwork(){
@@ -41,6 +41,11 @@ function loadLocalArtwork(){
 export function artStyle(id){
   loadLocalArtwork();
   const [,,x,y,w,h]=menuArt[id];
-  const [glyph,color]=badges[id];
-  return `--catalog-glyph:"${glyph}";--catalog-glyph-color:${color};--icon-ratio:${w/h};aspect-ratio:var(--catalog-art-aspect,${w}/${h});background-size:${1774/w*100}% ${887/h*100}%;background-position:${x/(1774-w)*100}% ${y/(887-h)*100}%;`;
+  const slot=icons.indexOf(id);
+  return [
+    `--icon-position:${slot%5*25}% ${Math.floor(slot/5)*100/3}%`,
+    `--sheet-size:${1774/w*100}% ${887/h*100}%`,
+    `--sheet-position:${x/(1774-w)*100}% ${y/(887-h)*100}%`,
+    `--icon-ratio:${w/h}`
+  ].join(';');
 }

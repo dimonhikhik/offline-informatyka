@@ -21,3 +21,14 @@ export function download(blob,name) {
   document.body.append(link); link.click(); link.remove();
   setTimeout(() => URL.revokeObjectURL(url),60000);
 }
+
+export function siteIcon(name) {
+  const ns='http://www.w3.org/2000/svg';
+  const svg=document.createElementNS(ns,'svg');
+  const use=document.createElementNS(ns,'use');
+  svg.setAttribute('class','site-icon');
+  svg.setAttribute('aria-hidden','true');
+  use.setAttribute('href',new URL(`./site-icons.svg#${name}`,import.meta.url).href);
+  svg.append(use);
+  return svg;
+}

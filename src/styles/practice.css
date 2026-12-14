@@ -132,8 +132,6 @@
   width: 100%;
   max-width: 126px;
   border-radius: 10px;
-  background-image: url('../../public/images/classroom-menu.png');
-  background-repeat: no-repeat;
   filter: drop-shadow(0 8px 12px #0a0d16aa);
 }
 

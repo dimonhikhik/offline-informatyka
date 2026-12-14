@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <symbol id="apps" viewBox="0 0 24 24">
+    <rect x="3" y="3" width="7" height="7" rx="1.8"/><rect x="14" y="3" width="7" height="7" rx="1.8"/>
+    <rect x="3" y="14" width="7" height="7" rx="1.8"/><rect x="14" y="14" width="7" height="7" rx="1.8"/>
+  </symbol>
+  <symbol id="folder" viewBox="0 0 24 24"><path d="M2 8V6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2ZM2 10h20"/></symbol>
+  <symbol id="book" viewBox="0 0 24 24"><path d="M12 6q-4-3-10-2v15q6-1 10 2 4-3 10-2V4q-6-1-10 2v15"/></symbol>
+  <symbol id="help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.6"/><path d="M9.3 9a2.8 2.8 0 1 1 4.3 2.5q-1.6 1-1.6 2.4m0 3h.01"/></symbol>
+  <symbol id="qr" viewBox="0 0 24 24"><path d="M3 3h6v6H3zm12 0h6v6h-6zM3 15h6v6H3zm11-1h3v3h-3zm7 0v2m0 4v1h-3m-4-1v1"/></symbol>
+  <symbol id="settings" viewBox="0 0 24 24">
+    <path d="m10 2-1 2.8-2 .9-2.9-.5-2 3.5 2 2.2V13l-2 2.3 2 3.5 3-.5 1.9.9 1 2.8h4l1-2.8 2-.9 2.9.5 2-3.5-2-2.3v-2.1l2-2.2-2-3.5-3 .5-1.9-.9L14 2Z"/>
+    <circle cx="12" cy="12" r="3.5"/>
+  </symbol>
+  <symbol id="search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></symbol>
+  <symbol id="filter" viewBox="0 0 24 24"><path d="M2 7h5m6 0h9M2 17h9m6 0h5"/><circle cx="10" cy="7" r="3"/><circle cx="14" cy="17" r="3"/></symbol>
+  <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M11 11h1v5m0-9h.01"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="right" viewBox="0 0 24 24"><path d="M3 12h18m-7-7 7 7-7 7"/></symbol>
+  <symbol id="back" viewBox="0 0 24 24"><path d="M21 12H3m7-7-7 7 7 7"/></symbol>
+  <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.3"/><path d="M12 6v6l4 2"/></symbol>
+</svg>

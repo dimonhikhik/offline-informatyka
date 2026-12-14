@@ -6,7 +6,6 @@
 .library-page h1{margin:0 0 5px;font-size:clamp(30px,4vw,44px);line-height:1.12}
 .library-art{
  display:block;flex:none;width:48px;border-radius:10px;
- background-repeat:no-repeat;background-image:url('../../public/images/classroom-menu.png');
 }
 .library-glyph{display:inline-grid;place-items:center;flex:none;color:var(--library-accent);font-size:1.15em;line-height:1}
 .library-toolbar{

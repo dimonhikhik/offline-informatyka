@@ -26,7 +26,7 @@
 .admin-task-line{min-width:0;display:grid;gap:3px;overflow-wrap:anywhere}
 .admin-task-line small,.admin-list-empty{color:var(--muted);font-size:12px}
 .admin-task-art{display:grid;place-items:center;width:42px;height:42px;border-radius:9px;background:#252f42}
-.admin-task-art-image{display:block;width:31px;background-image:url('../../public/images/classroom-menu.png');background-repeat:no-repeat}
+.admin-task-art-image{display:block;width:31px}
 .admin-task-meta{display:flex;align-items:center;justify-content:space-between;gap:7px;padding-inline:5px}
 .admin-visibility{font-size:11px;color:#d5eab8;line-height:1.2}
 .admin-visibility.is-hidden{color:#e8ccad}

@@ -1,12 +1,22 @@
 import { categories,modules } from '../core/module-registry/index.js';
 import { textFields } from '../core/content/schema.js';
 import { siteText } from '../core/content/index.js';
-import { el } from '../components/ui.js';
+import { el,siteIcon } from '../components/ui.js';
 import { artStyle,menuArt } from './catalog-art.js';
 
 const categoryLabels=['Усі','Система','Офіс','Код','Графіка','Медіа','Інтернет'];
 const excluded=new Set(['archiver','files','settings','cloud']);
 const catalogDefaults=new Map(textFields.map(([key,,value])=>[key,value]));
+const captions={
+  windows:'Файли й папки',word:'Текстові документи',excel:'Електронні таблиці',powerpoint:'Презентації',
+  vector:'Фігури й контури',raster:'Малювання та фото',python:'Програмування',browser:'Сайти й закладки'
+};
+const keywords={
+  windows:'комп’ютер робочий стіл',word:'ворд текстовий редактор',excel:'ексель формули діаграми',
+  powerpoint:'слайди презентація комп’ютерна презентація паверпоінт пауерпоінт power point',vector:'векторна графіка',
+  raster:'растрова графіка малюнки',python:'пайтон пітон програмування'
+};
+const normalize=value=>value.toLocaleLowerCase('uk').replace(/['’ʼ]/g,'').trim();
 const moduleNotes={
   windows:'Файли віртуального диска зберігаються окремо від «Моїх файлів».',
   browser:'Відкриває локальні навчальні сайти.'
@@ -36,20 +46,21 @@ function artwork(item) {
   const art=menuArt[item.id]
     ?el('span',{className:'catalog-art',style:artStyle(item.id)})
     :el('span',{className:'catalog-art-fallback'},item.icon||'▦');
-  return el('div',{className:'catalog-frame',style:`--app-tint:${item.color}`,'aria-hidden':'true'},art);
+  return el('div',{className:'catalog-frame','aria-hidden':'true'},art);
 }
 
-function programCard(item,showStatus=false) {
+function programCard(item) {
   const main=el('a',{className:'catalog-program-link',href:item.href},
     artwork(item),
     el('div',{className:'catalog-program-meta'},
       el('strong',{},item.name),
-      showStatus&&!item.available?el('span',{className:'catalog-card-state'},'У розробці'):null));
+      item.available?el('span',{className:'catalog-caption','aria-hidden':'true'},captions[item.id]):
+        el('span',{className:'catalog-card-state'},'У розробці')));
   const info=item.available
     ?el('a',{className:'catalog-about',href:`#module/${item.id}`,title:`Про програму «${item.name}»`},
-      el('span',{'aria-hidden':'true'},'i'),el('span',{className:'catalog-sr'},`Про програму «${item.name}»`))
+      siteIcon('info'),el('span',{className:'catalog-sr'},`Про програму «${item.name}»`))
     :null;
-  return el('article',{className:'catalog-tile'},main,info);
+  return el('article',{className:'catalog-tile',style:`--app-tint:${item.color}`},main,info);
 }
 
 export function catalog(root,latestWork) {
@@ -58,28 +69,45 @@ export function catalog(root,latestWork) {
   let current=0,query='';
   const list=el('div',{className:'catalog-grid'});
   const planned=el('div',{className:'catalog-grid'});
-  const more=el('details',{className:'catalog-pending'},el('summary',{},'У розробці'),planned);
-  const status=el('span',{className:'catalog-sr','aria-live':'polite'});
-  const search=el('input',{className:'catalog-search-input',type:'search',
-    placeholder:'Пошук програм','aria-label':'Пошук програм',onInput:event=>{
-      query=event.target.value.trim().toLocaleLowerCase('uk');
+  const more=el('details',{className:'catalog-pending'},
+    el('summary',{},siteIcon('clock'),'У розробці',siteIcon('down')),planned);
+  const status=el('span',{className:'catalog-sr',role:'status','aria-atomic':'true'});
+  const search=el('input',{className:'catalog-search-input',type:'search',name:'program',autocomplete:'off',
+    placeholder:'Пошук програм…','aria-label':'Пошук програм',onInput:event=>{
+      query=normalize(event.target.value).replace(/^\.(?=[a-z])/,'');
       render();
     }});
+  function selectCategory(index){
+    current=index;
+    render();
+  }
   const filters=el('div',{className:'catalog-filters',role:'group','aria-label':'Категорії програм'},
-    ...categories.map((name,index)=>el('button',{className:'catalog-chip',type:'button','aria-label':name,
-      onClick:()=>{current=index;render();}},categoryLabels[index]||name)));
+    ...categories.map((name,index)=>el('button',{className:'catalog-chip',type:'button',title:name,
+      onClick:()=>selectCategory(index)},categoryLabels[index]||name)));
+  const picker=el('select',{'aria-label':'Категорія програм',onChange:event=>selectCategory(event.target.selectedIndex)},
+    ...categories.map((name,index)=>el('option',{value:index},name)));
+  const pickerLabel=el('span',{'aria-hidden':'true'});
+  const compact=el('div',{className:'catalog-picker'},siteIcon('filter'),pickerLabel,siteIcon('down'),picker);
+  const reset=el('button',{type:'button',onClick:()=>{
+    search.value='';
+    query='';
+    selectCategory(0);
+    search.focus();
+  }},'Показати всі програми');
   const hero=customText('catalog.hero');
   const title=siteText('catalog.title').trim()||'Каталог програм';
   const note=customText('catalog.note');
   root.append(
+    el('section',{className:'catalog-hero'},
+      el('div',{className:'catalog-hero-content'},
+        el('h1',{},hero||title),
+        el('div',{className:'catalog-actions'},
+          el('a',{className:'button primary',href:'#practice'},siteIcon('book'),'Практичні роботи'),
+          el('a',{className:'button catalog-files',href:'#files'},siteIcon('folder'),'Мої файли')))),
     resume,
-    el('section',{className:'catalog-hero'},el('div',{className:'catalog-hero-content'},
-      el('h1',{},hero||title),
-      el('a',{className:'button primary catalog-hero-action',href:'#practice'},'Практичні роботи',
-        el('span',{'aria-hidden':'true'},'↗')))),
     el('section',{className:'catalog-programs','aria-label':title},
       hero&&hero!==title&&customText('catalog.title')?el('h2',{className:'catalog-custom-title'},title):null,
-      el('div',{className:'catalog-toolbar'},el('div',{className:'catalog-search'},search),filters),
+      el('div',{className:'catalog-toolbar'},el('div',{className:'catalog-search'},siteIcon('search'),search),filters,compact),
       note?el('p',{className:'catalog-note'},note):null,status,list,more)
   );
   render();
@@ -94,28 +122,33 @@ export function catalog(root,latestWork) {
         el('span',{className:'catalog-art',style:artStyle(item.id)})),
       el('span',{className:'catalog-resume-copy'},el('strong',{},'Продовжити роботу'),
         el('span',{},fileName?`${item.name} · ${fileName}`:item.name)),
-      el('span',{className:'catalog-resume-arrow','aria-hidden':'true'},'→')));
+      siteIcon('right')));
     resume.hidden=false;
   });
 
   function render() {
-    const found=items.filter(item=>(!current||item.category===categories[current])&&[
-      item.id,item.name,item.description,item.defaultDescription,item.category,...(item.supportedFormats||[]),...(item.plannedFormats||[])
-    ].join(' ').toLocaleLowerCase('uk').includes(query));
+    const found=items.filter(item=>(!current||item.category===categories[current])&&normalize([
+      item.id,item.name,captions[item.id],keywords[item.id],item.description,item.defaultDescription,
+      item.category,...(item.supportedFormats||[]),...(item.plannedFormats||[])
+    ].join(' ')).includes(query));
     const browsing=!current&&!query;
     const available=found.filter(item=>item.available),upcoming=found.filter(item=>!item.available);
-    list.replaceChildren(...(browsing?available:[...available,...upcoming]).map(item=>programCard(item,!browsing)));
-    if(!found.length)list.append(el('p',{className:'catalog-empty'},'Нічого не знайдено. Спробуй іншу назву або категорію.'));
+    list.replaceChildren(...(browsing?available:[...available,...upcoming]).map(programCard));
+    if(!found.length)list.append(el('div',{className:'catalog-empty'},
+      el('p',{},'Нічого не знайдено. Спробуй іншу назву або категорію.'),reset));
+    picker.selectedIndex=current;
+    pickerLabel.textContent=current?categoryLabels[current]:'Категорії';
+    compact.classList.toggle('is-filtered',current!==0);
     more.hidden=!browsing||!upcoming.length;
-    if(browsing&&!planned.childElementCount)planned.append(...upcoming.map(item=>programCard(item)));
+    if(browsing&&!planned.childElementCount)planned.append(...upcoming.map(programCard));
     for(const [index,button] of [...filters.children].entries())button.setAttribute('aria-pressed',String(current===index));
-    status.textContent=`Знайдено програм: ${found.length}`;
+    status.textContent=browsing?`Доступно програм: ${available.length}. У розробці: ${upcoming.length}.`:`Знайдено програм: ${found.length}.`;
   }
 }
 
 export function modulePage(root,id) {
   const module=modules.find(item=>item.id===id);
-  const back=el('a',{href:'#catalog',className:'catalog-back'},'← До каталогу');
+  const back=el('a',{href:'#catalog',className:'catalog-back'},siteIcon('back'),'До каталогу');
   if(!module||excluded.has(id)){
     root.append(back,el('h1',{},'Програму не знайдено'));
     return;
@@ -124,7 +157,7 @@ export function modulePage(root,id) {
   const formats=item.available?item.supportedFormats:item.plannedFormats;
   const description=item.description!==item.defaultDescription?item.description:
     item.available?moduleNotes[id]:item.description;
-  root.append(back,el('section',{className:'catalog-module'},
+  root.append(back,el('section',{className:'catalog-module',style:`--app-tint:${item.color}`},
     artwork(item),
     el('div',{className:'catalog-module-content'},
       el('h1',{},item.name),
@@ -134,5 +167,5 @@ export function modulePage(root,id) {
         item.available?null:el('span',{className:'catalog-format-label'},'У плані'),
         ...formats.map(format=>el('span',{className:'catalog-format'},format))):null,
       item.available?el('a',{className:'button primary',href:item.href},'Відкрити',
-        el('span',{'aria-hidden':'true'},'↗')):null)));
+        siteIcon('right')):null)));
 }

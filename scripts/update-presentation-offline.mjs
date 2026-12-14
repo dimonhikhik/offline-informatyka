@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { posix, resolve } from 'node:path';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
-const assets=new Set(['index.html','public/icon.svg','public/images/study-desk.jpg','src/vendor/pptxgen.bundle.js']);
+const assets=new Set(['index.html','public/icon.svg','src/vendor/pptxgen.bundle.js']);
 async function list(directory){
   for(const e of await readdir(resolve(root,directory),{withFileTypes:true})){
     const file=directory+'/'+e.name;
