@@ -55,13 +55,29 @@ body.python-focus-mode .content>main{width:100%;max-width:none;min-height:0;padd
  color:var(--py-brand);background:var(--py-tint)
 }
 .py-lab .py-step{padding-inline:12px}
-.py-lab .py-more summary span,.py-lab [data-tab=tk] span{display:none}
+.py-lab .py-options summary span{display:none}
+.py-lab .py-options summary svg{width:20px;height:20px}
+.py-lab .py-options summary{color:var(--py-muted)}
+.py-lab .py-options[open] summary{color:var(--py-brand)}
 .py-lab .python-menu-body{
  position:absolute;inset:auto auto auto 8px;top:calc(100% - 4px);max-height:calc(var(--python-height) - 68px);
  overflow:auto;overscroll-behavior:contain;padding:6px;width:min(284px,96%);border:var(--py-hair);
  border-radius:14px;background:var(--py-bg);box-shadow:0 12px 40px #09194026
 }
-.py-lab .py-more .python-menu-body{left:auto;right:8px}
+.py-lab .py-options .python-menu-body{left:auto;right:8px;width:min(300px,96%)}
+.py-lab .py-menu-label{padding:7px 12px 4px;color:var(--py-muted);font-size:12px;font-weight:600}
+.py-lab .py-options [role=switch]{min-height:42px}
+.py-lab .py-options [role=switch]::after{
+ content:'';margin-left:auto;flex:none;width:36px;height:21px;border-radius:20px;
+ background:radial-gradient(circle 7.5px at 10.5px center,#fff 96%,transparent) #78879b
+}
+.py-lab .py-options [role=switch][aria-checked=true]::after{
+ background:radial-gradient(circle 7.5px at 25.5px center,#fff 96%,transparent) #1463d8
+}
+.py-lab .py-options [role=switch][aria-checked=true] svg{color:var(--py-brand)}
+.py-lab .py-help{width:min(620px,96vw)}
+.py-lab .py-help .python-guide{max-height:calc(var(--python-height) - 115px);overflow:auto;overscroll-behavior:contain}
+.py-lab .py-help .python-guide-search{top:0}
 .py-lab .python-menu-body button{width:100%;justify-content:flex-start;padding:9px 12px;gap:12px}
 .py-lab .python-menu-body button svg{color:var(--py-muted)}
 .py-lab .python-menu-body hr{margin:5px;border:none;border-bottom:var(--py-hair)}
@@ -95,6 +111,9 @@ body.python-focus-mode .content>main{width:100%;max-width:none;min-height:0;padd
 .py-lab .py-task span{white-space:pre-wrap;overflow-wrap:anywhere;flex:1}
 .py-lab .py-task button{margin:-7px 0;min-height:34px;color:var(--py-brand)}
 .py-lab .py-tabs{justify-content:space-evenly;gap:2px;padding-inline:6px}
+.py-lab .py-tabs button{white-space:nowrap}
+.py-lab .py-tabs[data-count="2"]{justify-content:flex-start;gap:8px}
+.py-lab .py-tabs[data-count="2"] button{flex:1;max-width:155px}
 .py-lab .py-tabs button[aria-pressed=true]{background:var(--py-bg);color:var(--py-brand);box-shadow:0 1px 5px #2538501c}
 .py-lab .python-side{container:py-side / inline-size}
 .py-lab .python-result{flex:1}
@@ -107,10 +126,17 @@ body.python-focus-mode .content>main{width:100%;max-width:none;min-height:0;padd
 }
 .py-lab .python-terminal [data-stream=input]{color:var(--py-brand);font-weight:600}
 .py-lab .python-terminal [data-stream=stderr]{color:var(--py-danger)}
-.py-lab .py-welcome button,.py-lab .py-generated button,.py-lab .py-playback button,.py-lab .python-guide-example button{
+.py-lab .py-generated button,.py-lab .py-playback button,.py-lab .python-guide-example button{
  color:var(--py-brand);background:var(--py-tint)
 }
-.py-lab .py-welcome p{max-width:32ch;margin:8px 0 14px}
+.py-lab .py-welcome{margin-top:8px}
+.py-lab .py-input-toggle{position:relative}
+.py-lab .py-input-toggle[aria-expanded=true]{color:var(--py-brand);background:var(--py-tint)}
+.py-lab .py-has-input::after{
+ content:'';position:absolute;right:3px;bottom:3px;width:7px;height:7px;border-radius:50%;background:var(--py-brand);
+ border:1px solid var(--py-bg)
+}
+.py-lab .python-stdin:not([open]){display:none}
 .py-lab .python-live-input,.py-lab .python-stdin{
  padding:0 12px 9px;overflow:auto;flex:none;max-height:55%;overscroll-behavior:contain
 }
@@ -170,10 +196,22 @@ body.python-focus-mode .content>main{width:100%;max-width:none;min-height:0;padd
 .py-lab .python-guide-topic-body{padding:0 10px 8px}
 .py-lab .python-guide-command{color:var(--py-brand);font-weight:600;overflow-wrap:anywhere}
 .py-lab .python-guide-commands dd{margin:2px 0 8px;color:var(--py-muted)}
+.py-lab .python-guide-pane .python-guide-example{
+ display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:5px
+}
+.py-lab .python-guide-example small{color:var(--py-muted);font-size:12px}
+.py-lab .python-guide-pane .python-guide-example pre{grid-row:2;grid-column:1/-1;margin:0}
+.py-lab .python-guide-pane .python-guide-example button{grid-row:1;grid-column:2}
 .py-lab .python-guide-example h3{font-size:14px;margin:10px 0 6px}
 .py-lab .python-guide-example pre,.py-lab .py-history-preview{padding:10px;background:var(--py-panel);overflow:auto;max-height:34vh;border-radius:9px}
 
 /* Keep the console on the side on short, wide screens. */
+@container py-side (width < 442px){
+ .py-lab .py-tabs[data-count="4"] button{gap:4px;padding-inline:5px;font-size:12px}
+}
+@container py-side (width < 380px){
+ .py-lab .py-tabs[data-count="4"] svg{display:none}
+}
 @container py-side (width < 375px){
  .py-lab .py-tabs{gap:0;padding-inline:3px}
  .py-lab .py-tabs button{padding-inline:6px;gap:4px;font-size:12px}
@@ -181,7 +219,8 @@ body.python-focus-mode .content>main{width:100%;max-width:none;min-height:0;padd
  .py-lab .py-console-head{padding-inline:9px}
 }
 @container py-side (width < 325px){
- .py-lab .py-tabs button:not([data-tab=tk]) svg{display:none}
+ .py-lab .py-tabs[data-count="3"] svg{display:none}
+ .py-lab .py-tabs[data-count="4"] button{padding-inline:3px}
 }
 @media(max-width:940px){
  .py-lab .python-save span,.py-lab .py-wide{display:none}

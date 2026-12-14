@@ -112,7 +112,7 @@ export function createCode({onChange,onBreakpoints,onCursor,onFocus}={}){
   const editor=el('textarea',{className:'python-source','aria-label':'Код програми',wrap:'off',spellcheck:'false',
     autocapitalize:'off',autocorrect:'off',autocomplete:'off',maxlength:160000});
   const ink=el('pre',{className:'python-highlight','aria-hidden':'true'});
-  const gutter=el('div',{className:'pyc-gutter','aria-label':'Точки зупинки'});
+  const gutter=el('div',{className:'pyc-gutter','aria-label':'Номери рядків'});
   const marker=div('pyc-marker'),popup=div('pyc-popup');
   marker.hidden=popup.hidden=true;
   const surface=div('pyc-surface',ink,editor);
@@ -121,7 +121,7 @@ export function createCode({onChange,onBreakpoints,onCursor,onFocus}={}){
   const widget=div('pyc-widget');
   const measure=el('span',{className:'pyc-measure','aria-hidden':'true'},'0123456789');
   const files=new Map();
-  let filename='',python=true,undoStack=[],redoStack=[],points=[],previous='',before;
+  let filename='',python=true,breakpointsEnabled=false,undoStack=[],redoStack=[],points=[],previous='',before;
   let row=28,cell=10,pad=10,top=10,mark=0,kind='',starts=[0],scan=scanCode('');
   let edits=null,frame=0,focused=false,disposed=false,releaseTab=false;
   let choices=[],index=-1,prefix='',ended=-1,composing=false;
@@ -184,7 +184,7 @@ export function createCode({onChange,onBreakpoints,onCursor,onFocus}={}){
     onBreakpoints?.([...points]);
   }
   function toggle(line){
-    if(!python||line<1||line>starts.length)return;
+    if(!breakpointsEnabled||!python||line<1||line>starts.length)return;
     setPoints(points.includes(line)?points.filter(n=>n!==line):[...points,line]);
     sync();
   }
@@ -193,6 +193,7 @@ export function createCode({onChange,onBreakpoints,onCursor,onFocus}={}){
     const y=editor.scrollTop;
     ink.style.transform='translate('+-editor.scrollLeft+'px,'+-y+'px)';
     marker.style.top=(top+(mark-1)*row-y)+'px';
+    const canMark=python&&breakpointsEnabled;
     const first=Math.max(1,Math.floor((y-top)/row)+1);
     const count=Math.min(starts.length-first+1,Math.ceil(editor.clientHeight/row)+2);
     while(gutter.childElementCount>Math.max(0,count))gutter.lastElementChild.remove();
@@ -203,12 +204,13 @@ export function createCode({onChange,onBreakpoints,onCursor,onFocus}={}){
         key=el('button',{type:'button',tabindex:'-1',className:'pyc-number'});
         gutter.append(key);
       }
-      if(key.dataset.line!==String(n)||key.disabled===python){
-        key.textContent=n;key.dataset.line=n;key.disabled=!python;
-        key.title=python?'Точка зупинки · рядок '+n:'Рядок '+n;
+      if(key.dataset.line!==String(n)||key.disabled===canMark){
+        key.textContent=n;key.dataset.line=n;key.disabled=!canMark;
+        key.title=canMark?'Точка зупинки · рядок '+n:'Рядок '+n;
         key.setAttribute('aria-label',key.title);
       }
-      key.setAttribute('aria-pressed',String(points.includes(n)));
+      if(canMark)key.setAttribute('aria-pressed',String(points.includes(n)));
+      else key.removeAttribute('aria-pressed');
       key.style.top=(top+(n-1)*row-y)+'px';
       key.dataset.mark=mark===n?kind:'';
     }
@@ -480,7 +482,7 @@ export function createCode({onChange,onBreakpoints,onCursor,onFocus}={}){
     }
     if(key==='Tab'&&releaseTab){releaseTab=false;return;}
     releaseTab=false;
-    if(key==='F9'){take();command('breakpoint');return;}
+    if(key==='F9'&&breakpointsEnabled){take();command('breakpoint');return;}
     if(choices.length&&!event.shiftKey){
       if(key==='ArrowDown'||key==='ArrowUp'){
         take();
@@ -621,6 +623,11 @@ export function createCode({onChange,onBreakpoints,onCursor,onFocus}={}){
   }
   return {element:widget,editor,open(text,name,pos){remember();open(text,name,pos);},getPosition,highlight,jump,find,insert,command,
     undo:()=>travel(true),redo:()=>travel(false),canUndo:()=>!!undoStack.length,canRedo:()=>!!redoStack.length,
+    setBreakpointsEnabled(enabled){
+      breakpointsEnabled=enabled;
+      gutter.setAttribute('aria-label',enabled?'Точки зупинки':'Номери рядків');
+      sync();
+    },
     getBreakpoints:()=>[...points],reset,rename,forget:name=>files.delete(name),
     dispose(){
       disposed=true;files.clear();observer.disconnect();cancelAnimationFrame(frame);

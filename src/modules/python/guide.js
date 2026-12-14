@@ -7,7 +7,7 @@ const languageTopics = [
     title: 'Перші команди',
     commands: [
       ['print(...)', 'Виводить результат у консоль. Передай кілька значень через кому.'],
-      ['input("Запитання")', 'Показує запитання й повертає введений текст. У розділі «Вхідні дані» можна підготувати по одній відповіді на рядок.'],
+      ['input("Запитання")', 'Показує запитання й повертає введений текст. Натисни значок клавіатури в консолі, щоб підготувати по одній відповіді на рядок.'],
       ['name = значення', 'Зберігає значення під назвою, яку можна використати далі.'],
       ['# Коментар', 'Пояснює код. Python пропускає текст після # за межами лапок.'],
     ],
@@ -324,29 +324,33 @@ function normalize(value) {
   return value.normalize('NFKC').toLocaleLowerCase('uk').replace(/[ʼ’]/g, "'");
 }
 
-export function createGuide({ onExample, packages = Object.keys(additionalPackages) }) {
+export function createGuide({ onExample, packages = Object.keys(additionalPackages), examplesOnly = false }) {
   const topics = [...languageTopics];
   const extras = packages.map(name => additionalPackages[name]).filter(Boolean);
   if (extras.length) topics.push({
     title: 'Додаткові бібліотеки',
-    note: 'Щоб вставити import перед поточним рядком, відкрий «Більше → Налаштування Python» та обери підключену бібліотеку.',
+    note: 'Щоб вставити import перед поточним рядком, відкрий «Налаштування → Бібліотеки Python» та обери підключену бібліотеку.',
     commands: extras.map(item => item.command),
     examples: extras.map(item => item.example),
   });
   topics.push(...graphicsTopics);
 
+  const placeholder = examplesOnly ? 'Пошук прикладу' : 'Пошук команди чи теми';
   const search = el('input', {
-    type: 'search', placeholder: 'Пошук команди чи теми',
-    'aria-label': 'Пошук команди чи теми', autocomplete: 'off',
+    type: 'search', placeholder, 'aria-label': placeholder, autocomplete: 'off',
   });
   const noResults = el('p', { className: 'python-guide-empty', role: 'status', hidden: true }, 'Нічого не знайдено.');
-  const entries = topics.map(topic => {
+  // Each example has its own title and can be found without knowing the topic.
+  const sections = examplesOnly ? topics.flatMap(topic => topic.examples.map(sample => ({
+    title: sample.title, category: topic.title, commands: [], examples: [sample],
+  }))) : topics;
+  const entries = sections.map(topic => {
     const definitions = el('dl', { className: 'python-guide-commands' }, ...topic.commands.flatMap(([command, explanation]) => [
       el('dt', { className: 'python-guide-command' }, el('code', {}, command)),
       el('dd', {}, explanation),
     ]));
     const examples = topic.examples.map(sample => el('section', { className: 'python-guide-example' },
-      el('h3', {}, sample.title),
+      examplesOnly ? el('small', {}, topic.category) : el('h3', {}, sample.title),
       el('pre', { tabindex: '0', 'aria-label': sample.title }, el('code', {}, sample.code)),
       el('button', {
         type: 'button',
@@ -356,11 +360,11 @@ export function createGuide({ onExample, packages = Object.keys(additionalPackag
     ));
     const node = el('details', { className: 'python-guide-topic' },
       el('summary', {}, topic.title),
-      el('div', { className: 'python-guide-topic-body' }, topic.note ? el('p', {}, topic.note) : null, definitions, ...examples),
+      el('div', { className: 'python-guide-topic-body' }, topic.note ? el('p', {}, topic.note) : null, examplesOnly ? null : definitions, ...examples),
     );
     return {
       node,
-      searchable: normalize([topic.title, topic.note, ...topic.commands.flat(), ...topic.examples.flatMap(({ title, code }) => [title, code])].join(' ')),
+      searchable: normalize([topic.title, topic.category, topic.note, ...topic.commands.flat(), ...topic.examples.flatMap(({ title, code }) => [title, code])].join(' ')),
     };
   });
   let openBeforeSearch;
@@ -379,7 +383,7 @@ export function createGuide({ onExample, packages = Object.keys(additionalPackag
     if (!terms.length) openBeforeSearch = undefined;
     noResults.hidden = count > 0;
   });
-  return el('section', { className: 'python-guide', 'aria-label': 'Довідка Python' },
+  return el('section', { className: 'python-guide', 'aria-label': examplesOnly ? 'Приклади Python' : 'Довідка Python' },
     el('div', { className: 'python-guide-search', role: 'search' }, search),
     el('div', { className: 'python-guide-list' }, ...entries.map(({ node }) => node)),
     noResults,

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  blankProject,readProject,projectBlob,scriptBlob,savingsExample,testCase,
+  blankProject,readProject,projectBlob,scriptBlob,testCase,
   maxTaskLength,maxTestLength,maxTests
 } from '../src/modules/python/project.js';
 import { matchesOutput } from '../src/modules/python/checks.js';
@@ -17,13 +17,18 @@ test('Старі проєкти Python та окремі скрипти відк
 });
 
 test('Умова та багаторядкові тести зберігаються у версії 1, приклади мають власні копії',async()=>{
-  const project=blankProject(savingsExample);
-  assert.deepEqual(project.tests.map(t=>t.input),['1','4','7']);
-  assert.equal(project.tests[1].expected,'1 → 5\n2 → 15\n3 → 30\n4 → 50\nРазом 50 грн');
-  assert.equal(project.files[0].text.split('\n')[4],'for day in range(1, n + 1):');
+  const sample={
+    task:'Виведи числа у зворотному порядку.',
+    code:'a = input()\nb = input()\nprint(b)\nprint(a)',
+    tests:[{input:'1\n3',expected:'3\n1'},{input:'4\n7',expected:'7\n4'}]
+  };
+  const project=blankProject(sample);
+  assert.equal(project.task,sample.task);
+  assert.equal(project.files[0].text,sample.code);
+  assert.deepEqual(project.tests,sample.tests);
   project.task='Обчисли суму\nдвох чисел.';
   project.tests[0].input='-1\n 3';
-  assert.equal(blankProject(savingsExample).tests[0].input,'1');
+  assert.equal(blankProject(sample).tests[0].input,'1\n3');
   const blob=projectBlob(project);
   assert.equal(JSON.parse(await blob.text()).version,1);
   assert.deepEqual(await readProject(blob,'курс.python.json'),project);

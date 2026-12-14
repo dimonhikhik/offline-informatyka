@@ -2,7 +2,7 @@ import { el,download } from '../../components/ui.js';
 import { createAutosave } from '../../core/storage/autosave.js';
 import { storageError } from '../../core/storage/database.js';
 import { guideFor } from '../../practice/guide.js';
-import { blankProject,readProject,projectBlob,scriptBlob,projectExtension,cleanProjectName,addProjectFile,checkFilename,maxFileSize,maxTotalSize,savingsExample } from './project.js';
+import { blankProject,readProject,projectBlob,scriptBlob,projectExtension,cleanProjectName,addProjectFile,checkFilename,maxFileSize,maxTotalSize } from './project.js';
 import { createRunner } from './runner.js';
 import { createGuide } from './guide.js';
 import { createTkView } from './tk-view.js';
@@ -35,6 +35,11 @@ export function mount(root,{filesystem,notify,fileId,rememberWork,resume}){
   let offlineReady=false,reloadReady=false,interactiveInput=false,tab='result',revision=0,runRevision,seek=false,pending,diagnostic;
   let transcript='',chunks=[],outputFrame,lastInput,answers=[],frames=[];
   const positions=new Map(),points=new Map();
+  const enabled={
+    tests:prefs.get('tests',false)===true,
+    examples:prefs.get('examples',false)===true,
+    steps:prefs.get('steps',false)===true
+  };
   const host=el('section',{className:'python-editor py-lab','aria-label':'Середовище Python','data-theme':prefs.get('theme','light')});
   const name=el('input',{className:'py-title',value:'Моя програма',maxlength:125,'aria-label':'Назва проєкту',onInput:()=>autosave.change()});
   const cursor=el('span',{className:'py-cursor'});
@@ -122,12 +127,15 @@ export function mount(root,{filesystem,notify,fileId,rememberWork,resume}){
   });
   const taskText=el('span',{});
   const taskBox=block('py-task',icon('Lightbulb'),taskText,compact('Pencil','Редагувати умову',checks.editTask));
-  function toggleTask(open){taskBox.hidden=!open;task.setAttribute('aria-pressed',String(open));}
+  function toggleTask(open){
+    taskBox.hidden=!enabled.tests||!open;
+    task.setAttribute('aria-pressed',String(!taskBox.hidden));
+  }
   function syncTask(){
     if(taskText.textContent===project.task)return;
     taskText.textContent=project.task;toggleTask(!!project.task);
   }
-  const guidePane=block('python-guide-pane');
+  const examples=block('python-guide-pane');
   const tk=createTkView(message=>{if(session||busy())runner.send(message);});
   const tkIntro=el('p',{},'Запусти програму з Tkinter, щоб побачити її вікно.');
   const tkPane=block('python-window',tkIntro,tk.element);
@@ -136,8 +144,17 @@ export function mount(root,{filesystem,notify,fileId,rememberWork,resume}){
     onInput:()=>{project.input=stdin.value;autosave.change();syncInput();}});
   const inputExplanation=el('p',{});
   const inputCount=el('small',{});
+  const inputToggle=compact('Keyboard','Вхідні дані',()=>{
+    prepared.open=!prepared.open;
+    if(prepared.open)stdin.focus({preventScroll:true});
+  },{'aria-expanded':'false',className:'py-input-toggle'});
   const prepared=el('details',{className:'python-stdin'},el('summary',{},icon('Keyboard'),'Вхідні дані',inputCount,icon('ChevronDown')),inputExplanation,stdin);
-  function syncInput(){inputCount.textContent=project.input?project.input.split('\n').length+' ряд.':'';}
+  prepared.addEventListener('toggle',()=>inputToggle.setAttribute('aria-expanded',String(prepared.open)));
+  function syncInput(){
+    inputCount.textContent=project.input?project.input.split('\n').length+' ряд.':'';
+    inputToggle.title='Вхідні дані'+(project.input?' · '+inputCount.textContent:'');
+    inputToggle.classList.toggle('py-has-input',!!project.input);
+  }
   const inputValue=el('input',{type:'text',maxlength:2000,'aria-label':'Відповідь для input()',autocomplete:'off',autocapitalize:'off'});
   const inputPrompt=el('label',{for:'python-answer'});
   inputValue.id='python-answer';
@@ -156,9 +173,7 @@ export function mount(root,{filesystem,notify,fileId,rememberWork,resume}){
   },finish:()=>{code.highlight(0);finish(!diagnostic);}});
   const runFile=el('span',{});
   const issue=block('py-diagnostic'),generated=block('py-generated');
-  const example=()=>loadDocument(()=>({next:blankProject(savingsExample),title:savingsExample.title}));
-  const welcome=block('py-welcome',el('p',{},'Натисни «Запустити», щоб побачити результат.'),
-    action('CirclePlay','Приклад «Скарбничка»',example));
+  const welcome=el('p',{className:'py-welcome'},'Натисни «Запустити», щоб побачити результат.');
   const log=block('py-log',welcome,terminal,issue,generated);
   const repeat=compact('ListRestart','Повторити з тими ж даними',()=>run('repeat'));
   const copy=compact('Copy','Скопіювати вивід',async()=>{
@@ -170,12 +185,12 @@ export function mount(root,{filesystem,notify,fileId,rememberWork,resume}){
     }
   });
   const clear=compact('Eraser','Очистити консоль',()=>{clearOutput();updateControls();});
-  const result=block('python-result',block('py-row py-console-head',icon('Terminal'),runFile,repeat,copy,clear),
+  const result=block('python-result',block('py-row py-console-head',icon('Terminal'),runFile,inputToggle,repeat,copy,clear),
     log,inputForm,playback.vars,prepared);
-  const panes={result,tests:checks.element,tk:tkPane,guide:guidePane};
+  const panes={result,tk:tkPane,tests:checks.element,examples};
   const tabs=block('py-tabs');
   const tabButtons={};
-  for(const [id,mark,label] of [['result','Terminal','Консоль'],['tests','ListChecks','Тести'],['tk','AppWindow','Вікно Tkinter'],['guide','BookOpen','Довідка']]){
+  for(const [id,mark,label] of [['result','Terminal','Консоль'],['tk','AppWindow','Tkinter'],['tests','ListChecks','Тести'],['examples','BookOpen','Приклади']]){
     const btn=action(mark,label,()=>{
       if(phone()&&tab===id&&!host.classList.contains('py-collapsed'))collapse(true);else show(id);
     },{'data-tab':id});
@@ -264,6 +279,10 @@ export function mount(root,{filesystem,notify,fileId,rememberWork,resume}){
     runButton.disabled=opening||busy()||state==='boot';
     stepButton.disabled=opening||busy()||state!=='ready';
     stopButton.disabled=!session&&!busy()&&!playback.current()&&!pending;
+    stopButton.hidden=stopButton.disabled;
+    inputToggle.disabled=busy();
+    switches.steps.disabled=busy();
+    switches.tests.disabled=busy()&&checks.busy();
     repeat.disabled=!lastInput||stepButton.disabled;
     clear.disabled=busy();copy.disabled=!transcript&&!diagnostic;
     undo.disabled=!code.canUndo();redo.disabled=!code.canRedo();
@@ -286,7 +305,7 @@ export function mount(root,{filesystem,notify,fileId,rememberWork,resume}){
     if(mode==='step'&&playback.current()){show('result');playback.next();return;}
     editor.blur();clearSession();clearOutput();show('result');prepared.open=false;
     answers=mode==='repeat'?[...lastInput]:project.input?project.input.split('\n'):[];
-    seek=mode!=='step'&&Array.from(points.values()).some(list=>list.length);
+    seek=enabled.steps&&mode!=='step'&&Array.from(points.values()).some(list=>list.length);
     const debug=mode==='step'||seek;
     setState('running',debug?'Записуємо кроки…':'Виконуємо…');
     sendRun(answers,debug);
@@ -401,7 +420,7 @@ export function mount(root,{filesystem,notify,fileId,rememberWork,resume}){
       checks.reset();syncTask();toggleTask(!!project.task);
       const saved=stored&&!restore?resume?.position:undefined;
       active=project.files.some(f=>f.name===saved?.file)?saved.file:project.entry;
-      openFile(active,saved??{});show('result');welcome.hidden=project.task===savingsExample.task;
+      openFile(active,saved??{});show('result');welcome.hidden=false;
       if(state==='ready')status.textContent='Готово';
       if(restore)manual=true;
       if(record&&!restore)rememberWork?.(record,{position:getPosition()});else autosave.change();
@@ -409,11 +428,20 @@ export function mount(root,{filesystem,notify,fileId,rememberWork,resume}){
     finally{opening=false;host.inert=false;if(!disposed)updateControls();}
   }
   function renderGuide(){
-    const key=runtimePackages.join(',');
+    const key=enabled.examples?runtimePackages.join(','):null;
     if(key===guideKey)return;
     guideKey=key;
-    guidePane.replaceChildren(createGuide({packages:runtimePackages,
-      onExample:example=>loadDocument(()=>({next:blankProject(example),title:example.title}))}));
+    if(enabled.examples)examples.replaceChildren(createGuide({packages:runtimePackages,examplesOnly:true,onExample:openExample}));
+    else examples.replaceChildren();
+  }
+  function openExample(example){
+    return loadDocument(()=>({next:blankProject(example),title:example.title}));
+  }
+  function help(){
+    const guide=createGuide({packages:runtimePackages,onExample:example=>{box.close();openExample(example);}});
+    const box=modal(host,'Довідка Python',guide);
+    box.classList.add('py-help');
+    guide.querySelector('input').focus({preventScroll:true});
   }
   const projectInput=el('input',{type:'file',hidden:true,accept:'.py,.python.json',onChange:event=>{
     const [file]=event.target.files;event.target.value='';
@@ -486,7 +514,7 @@ export function mount(root,{filesystem,notify,fileId,rememberWork,resume}){
       if(!changed&&!failedPackages.length&&state!=='error')return;
       checks.cancel();settleTest('Зупинено');clearSession();
       runner.restart(selectedPackages);
-    }},el('h2',{id:'python-settings-title'},'Налаштування Python'),
+    }},el('h2',{id:'python-settings-title'},'Бібліотеки Python'),
       el('p',{className:'python-note'},'Без вибраних бібліотек завантажується лише базовий Python зі стандартними модулями. Вибір зберігається в цьому браузері.'),
       ...runtimePackages.map(key=>action('CodeXml','Вставити '+libraries[key][1],()=>{
         dialog.close();
@@ -565,26 +593,58 @@ export function mount(root,{filesystem,notify,fileId,rememberWork,resume}){
     }catch{/* Keep a code-only mode on browsers without the full-screen API. */}
     host.classList.toggle('py-focus');
   }
-  const more=menu('py-more','Ellipsis','Більше',
+  const switches={};
+  function option(key,mark,label){
+    const control=action(mark,label,()=>setTool(key,!enabled[key]),{role:'switch','aria-checked':String(enabled[key])});
+    switches[key]=control;
+    return control;
+  }
+  function syncTools(){
+    for(const key of ['tests','examples'])tabButtons[key].hidden=!enabled[key];
+    tabs.dataset.count=2+Number(enabled.tests)+Number(enabled.examples);
+    stepButton.hidden=!enabled.steps;
+    code.setBreakpointsEnabled(enabled.steps);
+    task.hidden=!enabled.tests;
+    renderGuide();
+  }
+  function setTool(key,value){
+    enabled[key]=value;
+    prefs.set(key,value);
+    switches[key].setAttribute('aria-checked',String(value));
+    syncTools();
+    if(key==='tests')toggleTask(!!project.task);
+    if(key==='steps'){
+      if(!value&&playback.current())playback.end();
+      if(value)show('result');
+    }else if(value)show(key);
+    else if(tab===key)show('result');
+  }
+  const settings=menu('py-options','Settings','Налаштування',
+    el('div',{className:'py-menu-label'},'Показувати в редакторі'),
+    option('tests','ListChecks','Тести'),option('examples','BookOpen','Приклади'),option('steps','StepForward','Кроки'),
+    el('hr'),
     action('Search','Знайти й замінити',code.find),
     action('Undo2','Скасувати дію',code.undo,{className:'py-narrow'}),
     action('Redo2','Повторити дію',code.redo,{className:'py-narrow'}),
-    action('CirclePlay','Приклад «Скарбничка»',example),
-    action('NotebookPen','Редагувати умову',checks.editTask),
+    action('BookOpen','Довідка',help),
+    action('NotebookPen','Редагувати умову',()=>{
+      if(!enabled.tests)setTool('tests',true);
+      checks.editTask();
+    }),
     action('Bug','Як працюють кроки',()=>modal(host,'Покроковий перегляд',
-      el('p',{},'«Крок» запускає програму й записує до 500 виконаних рядків. Після введення даних можна переглянути вивід і зміни змінних після кожного рядка.'),
+      el('p',{},'Увімкни «Кроки» у налаштуваннях. Кнопка «Крок» запускає програму й записує до 500 виконаних рядків. Після введення даних можна переглянути вивід і зміни змінних після кожного рядка.'),
       el('p',{},'Торкнися номера рядка, щоб поставити або прибрати точку зупинки. «Запустити» покаже запис на першій точці, а кнопка переходу — на наступній.'),
       el('p',{},'F6 — наступний крок. Ctrl+Enter або F5 — запуск. Ctrl+S — зберегти. Ctrl+F — пошук.'))),
     el('hr'),block('py-row py-font',sizeLabel,compact('ZoomOut','Зменшити шрифт',()=>changeSize(-1),{'data-keep':true}),
       compact('ZoomIn','Збільшити шрифт',()=>changeSize(1),{'data-keep':true})),
     theme,action('Maximize','На весь екран',full),action('PanelRight','Показати або сховати панель',()=>host.classList.toggle('py-focus')),
-    action('Settings2','Налаштування Python',settingsDialog));
+    action('Settings2','Бібліотеки Python',settingsDialog));
   function closeMenus(event){
-    for(const node of [fileMenu,more])if(node.open&&!node.contains(event?.target))node.open=false;
+    for(const node of [fileMenu,settings])if(node.open&&!node.contains(event?.target))node.open=false;
   }
   const top=el('header',{className:'py-top'},
     el('a',{href:'#catalog',className:'py-back',title:'До каталогу','aria-label':'До каталогу'},icon('ArrowLeft')),
-    fileMenu,name,saveButton,undo,redo,runButton,stepButton,stopButton,more,projectInput,fileInput);
+    fileMenu,name,saveButton,undo,redo,runButton,stepButton,stopButton,settings,projectInput,fileInput);
   const left=block('py-left',block('py-files',files,compact('Plus','Додати файл',()=>fileDialog(false)),guideFor(fileId),task),
     taskBox,code.element,playback.bar);
   const side=block('python-side',tabs,...Object.values(panes));
@@ -630,12 +690,17 @@ export function mount(root,{filesystem,notify,fileId,rememberWork,resume}){
     const command=event.ctrlKey||event.metaKey;
     if(event.key==='Escape'){closeMenus();host.classList.remove('py-focus');return;}
     if(event.key==='F5'||(command&&event.key==='Enter')){event.preventDefault();run();}
-    if(event.key==='F6'){event.preventDefault();run('step');}
+    if(event.key==='F6'){
+      event.preventDefault();
+      if(state!=='ready'||opening)return;
+      if(!enabled.steps)setTool('steps',true);
+      run('step');
+    }
     if(command&&event.code==='KeyS'){event.preventDefault();save();}
   });
   const beforeUnload=event=>{if(autosave.dirty()){event.preventDefault();event.returnValue='';}};
   window.addEventListener('beforeunload',beforeUnload);
-  viewport();syncTheme();toggleTask(false);show('result');openFile(active,{});renderGuide();runner.start();
+  viewport();syncTheme();syncTools();toggleTask(false);show('result');openFile(active,{});runner.start();
   if(fileId)loading=loadDocument(async()=>{
     const file=await filesystem.getFile(fileId);
     if(!file)throw new Error('Файл уже видалено.');

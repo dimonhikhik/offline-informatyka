@@ -11,26 +11,6 @@ export function cleanProjectName(value) {
   return String(value).trim().replace(/(?:\.python\.json|\.py)$/i,'').replace(/[\\/\x00-\x1f]/g,' ').trim().slice(0,125)||'Моя програма';
 }
 
-export const savingsExample = {
-  title:'Скарбничка',
-  task:'Першого дня Оля відкладає 5 грн, а кожного наступного — на 5 грн більше. Скільки вона збере за n днів?',
-  code:`n = int(input("Днів? "))
-total = 0
-
-# Щодня на 5 грн більше
-for day in range(1, n + 1):
-    total += day * 5
-    print(day, "→", total)
-
-print("Разом", total, "грн")`,
-  input:'4',
-  tests:[
-    {input:'1',expected:'1 → 5\nРазом 5 грн'},
-    {input:'4',expected:'1 → 5\n2 → 15\n3 → 30\n4 → 50\nРазом 50 грн'},
-    {input:'7',expected:'1 → 5\n2 → 15\n3 → 30\n4 → 50\n5 → 75\n6 → 105\n7 → 140\nРазом 140 грн'}
-  ]
-};
-
 export function testCase(data) {
   if(typeof data?.input!=='string'||typeof data?.expected!=='string')throw new Error('Перевір вхідні дані й очікуваний вивід тесту.');
   const input=data.input.replace(/\r\n?/g,'\n'),expected=data.expected.replace(/\r\n?/g,'\n');
