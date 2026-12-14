@@ -101,6 +101,9 @@ body.vector-focus-mode #notice{bottom:54px;pointer-events:none;padding:8px 14px;
 .vector-viewport [data-id]>*{pointer-events:visiblePainted}
 .vector-viewport [data-canvas-locked],.vector-viewport [data-canvas-locked] *{pointer-events:none!important}
 .vector-viewport [data-handle]{cursor:grab}
+.vector-viewport.vs-near-node>svg{cursor:grab!important}
+.vector-viewport [data-near]{stroke:#4120be;filter:drop-shadow(0 0 3px #7b51ff)}
+.vector-viewport [data-node-kind=anchor][data-near]{fill:#dcf8a4}
 .vector-viewport [data-edge]:is([data-edge=n],[data-edge=s]){cursor:ns-resize}
 .vector-viewport [data-edge]:is([data-edge=w],[data-edge=e]){cursor:ew-resize}
 .vector-viewport [data-edge]:is([data-edge=nw],[data-edge=se]){cursor:nwse-resize}
@@ -288,4 +291,32 @@ body.vector-focus-mode #notice{bottom:54px;pointer-events:none;padding:8px 14px;
 .vector-studio .vs-coordinates label{display:flex;align-items:center;gap:3px;padding-left:9px;background:var(--vs-faint);border-radius:7px}
 @media(max-width:760px),(pointer:coarse) and (max-width:1024px){
  .vector-studio .vs-coordinates{display:none}
+}
+
+/* Confirmation stays outside the scrolling inspector, including on a phone. */
+.vs-fill-pending .vs-bottom{background:var(--vs-soft);border-color:var(--vs-brand)}
+.vector-studio.vs-fill-pending .vector-status:not([data-phase=error])::before{content:'…'}
+.vector-studio.vs-fill-pending .vs-precision{display:none}
+.vector-studio .vs-fill-actions,.vs-fill-preview{display:flex;align-items:center;gap:8px}
+.vs-fill-actions{margin-left:auto}
+.vs-fill-preview{line-height:1.2;margin-right:6px}
+.vs-fill-preview small{display:block;font-size:11px}
+.vs-fill-label{font-weight:650}
+.vs-fill-chip{display:block;flex:none;width:24px;height:24px;border-radius:7px;border:2px solid var(--vs-bg);box-shadow:0 0 0 1px #83859b88}
+.vs-fill-chip.is-empty{background:linear-gradient(-45deg,transparent 44%,#e04d59 45% 54%,transparent 55%)}
+.vector-studio .vs-bottom .vs-fill-actions button{flex:none;max-width:none;padding:6px 10px;font-weight:600}
+.vector-studio .vs-fill-actions button:not(.primary){background:var(--vs-bg)}
+.vector-studio.vs-full.vs-fill-pending .vs-bottom{
+ display:flex;position:absolute;bottom:4px;right:4px;left:4px;grid-area:auto;border-radius:10px
+}
+@media(max-width:760px),(pointer:coarse) and (max-width:1024px){
+ .vector-studio.vs-fill-pending :is(.vector-zoom,.vector-navigation-hint){display:none}
+ .vs-fill-actions{width:100%;padding:0 5px;gap:5px}
+ .vs-fill-preview{margin-right:auto;gap:6px}
+ .vector-studio .vs-bottom .vs-fill-actions button{padding-inline:8px}
+}
+@media(max-width:395px){
+ .vs-fill-actions{font-size:12px}
+ .vector-studio .vs-fill-actions .vector-tool-symbol{display:none}
+ .vs-fill-chip{width:18px;height:18px;border-radius:5px}
 }

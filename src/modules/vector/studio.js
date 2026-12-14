@@ -1,7 +1,7 @@
 import { el } from '../../components/ui.js';
 import { toolSymbol } from './icons.js';
 import { svg,objectNode } from './svg.js';
-import { clone } from './model.js';
+import { clone,paintMode } from './model.js';
 import { setPreset } from './geometry.js';
 
 const glyphs={
@@ -55,8 +55,38 @@ export function swatchPreview(o){
   return preview;
 }
 
-export function styleTools({selected,defaults,change,editText,tool,openStyle}){
-  const current=()=>selected()[0]??defaults;
+// Drafts are keyed by object ID because validation replaces object instances.
+// The undefined key represents the style for new shapes. Only fill properties
+// are staged, so other edits and autosave can keep using the real document.
+export function createFillDraft(){
+  const drafts=new Map();
+  const matches=items=>items.length===drafts.size&&items.every(o=>drafts.has(o.id));
+  function view(object){
+    const draft=drafts.get(object.id);
+    return draft?{...object,...draft}:object;
+  }
+  function edit(items,action){
+    if(!matches(items))drafts.clear();
+    for(const o of items){
+      if(!drafts.has(o.id)){
+        const fields=Object.entries(o).filter(([k])=>k.startsWith('fill')||k==='meshColors');
+        drafts.set(o.id,clone(Object.fromEntries(fields)));
+      }
+      const draft=drafts.get(o.id);
+      action(draft);
+      if(!o.closed&&(o.type==='curve'||o.type==='line'&&o.points.length>2))draft.fillOpen=draft.fill!=='none';
+    }
+  }
+  function apply(items){
+    if(matches(items))for(const o of items)Object.assign(o,drafts.get(o.id));
+    drafts.clear();
+  }
+  return {get active(){return !!drafts.size;},view,edit,apply,matches,cancel:()=>drafts.clear(),
+    get:id=>drafts.get(id)};
+}
+
+export function styleTools({selected,defaults,change,editText,tool,openStyle,fillDraft,previewFill}){
+  const current=()=>fillDraft.view(selected()[0]??defaults);
   const palette=['#ff744c','#ffb638','#e34782','#805ad6','#349aca','#23ad85','#ffe2b1','#ea9877','#a39ad7','#378180','#263965','#182838'];
   const saved=prefs.get('recent',[]);
   let recent=Array.isArray(saved)?saved.filter(c=>/^#[a-f0-9]{6}$/i.test(c)).slice(0,6):[],kind='fill';
@@ -65,9 +95,13 @@ export function styleTools({selected,defaults,change,editText,tool,openStyle}){
   const shapeOptions=el('div',{className:'vector-fields vs-params'});
   const fill=button('Заливка',()=>{kind='fill';sync();}),stroke=button('Контур',()=>{kind='stroke';sync();});
   const picker=el('input',{type:'color','aria-label':'Свій колір',onChange:()=>paint(picker.value)});
-  const hex=el('input',{type:'text','aria-label':'Код кольору',maxlength:7,onChange:()=>{
-    const text=hex.value.trim().replace(/^#/,'');if(/^[a-f0-9]{6}$/i.test(text))paint('#'+text);else sync();
-  }});
+  const hex=el('input',{type:'text','aria-label':'Код кольору',maxlength:7,autocomplete:'off',
+    onInput:()=>{const value=validHex();if(kind==='fill'&&value)paint(value);},
+    onChange:()=>{if(kind==='stroke'&&validHex())paint(validHex());else sync();}});
+  function validHex(){
+    const value=hex.value.trim().replace(/^#/,'');
+    return /^[a-f0-9]{6}$/i.test(value)?'#'+value.toLowerCase():null;
+  }
   const range=(title,max,get,set,unit)=>{
     const out=el('output',{}),input=el('input',{type:'range',min:0,max,step:1,'aria-label':title,
       onInput:()=>{out.textContent=input.value+unit;},onChange:()=>apply(o=>set(o,+input.value))});
@@ -86,13 +120,26 @@ export function styleTools({selected,defaults,change,editText,tool,openStyle}){
     change(()=>{const list=selected();for(const o of list.length?list:[defaults])action(o);});
   }
   function paint(value,channel=kind){
+    if(channel==='fill'){
+      kind='fill';
+      previewFill(o=>{o.fill=value;o.fillMode='solid';o.fillOpacity=1;});
+      return;
+    }
     remember(value);
     apply(o=>{
-      o[channel]=value;o[channel+'Mode']='solid';o[channel+'Opacity']=1;
-      if(channel==='stroke'&&!o.strokeWidth&&value!=='none')o.strokeWidth=2;
+      o.stroke=value;o.strokeMode='solid';o.strokeOpacity=1;
+      if(!o.strokeWidth&&value!=='none')o.strokeWidth=2;
     });
   }
-  const footerChannel=()=>current().type==='line'||current().type==='curve'&&!current().closed?'stroke':'fill';
+  const openLine=o=>!o.fillOpen&&(o.type==='line'||o.type==='curve'&&!o.closed);
+  const footerChannel=()=>openLine(current())?'stroke':'fill';
+  function mainColor(o,key){
+    const mode=paintMode(o,key);
+    if(o[key]==='none')return 'none';
+    if(mode==='mesh')return o.meshColors?.[0]??o[key];
+    if(mode==='linear'||mode==='radial')return o[key+'Stops']?.[0]?.color??o[key];
+    return o[key];
+  }
   function swatch(value,strip=false){
     const b=button('',e=>paint(value,strip?(e.shiftKey?'stroke':footerChannel()):kind),{title:value,'aria-label':'Колір '+value});
     b.style.setProperty('--color',value);b.dataset.color=value;
@@ -108,16 +155,18 @@ export function styleTools({selected,defaults,change,editText,tool,openStyle}){
     const signature=(one?.id||'')+tool();
     if(panel.dataset.signature!==signature){
       panel.dataset.signature=signature;
-      kind=line||!list.length&&['arrow','line','spiral','pencil','bezier','polyline','calligraphy'].includes(tool())?'stroke':'fill';
+      kind=one&&openLine(one)||!list.length&&['arrow','line','spiral','pencil','bezier','polyline','calligraphy'].includes(tool())?'stroke':'fill';
     }
     for(const [control,key] of [[fill,'fill'],[stroke,'stroke']]){
-      control.setAttribute('aria-pressed',String(kind===key));control.style.setProperty('--color',o[key]==='none'?'transparent':o[key]);
+      const color=mainColor(o,key);
+      control.setAttribute('aria-pressed',String(kind===key));control.style.setProperty('--color',color==='none'?'transparent':color);
     }
-    const value=o[kind]??'none';
-    hex.value=value==='none'?'—':value.toUpperCase();picker.value=value==='none'?'#ffffff':value;
+    const value=mainColor(o,kind)??'none',stripColor=mainColor(o,footerChannel());
+    if(document.activeElement!==hex||validHex()!==value)hex.value=value==='none'?'—':value.toUpperCase();
+    picker.value=value==='none'?'#ffffff':value;
     history.replaceChildren(...recent.map(v=>swatch(v)));history.hidden=!recent.length;
     for(const b of [...panel.querySelectorAll('[data-color]'),...footer.children]){
-      b.classList.toggle('chosen',b.dataset.color===(footer.contains(b)?o[footerChannel()]:value));
+      b.classList.toggle('chosen',b.dataset.color===(footer.contains(b)?stripColor:value));
     }
     width.update();alpha.update();
     shapeOptions.replaceChildren();

@@ -78,6 +78,20 @@ function insidePolygon(point,points){
   return inside;
 }
 
+// All distances are in screen pixels. Give the vertex a small advantage
+// near a Bézier handle, while keeping the centre of either point selectable.
+export function pickNode(handles,point,pointer){
+  const radius=pointer==='touch'?26:pointer==='pen'?18:15;
+  let nearest,best=Infinity;
+  for(const handle of handles){
+    const gap=distance(point,handle);
+    if(gap>radius)continue;
+    const score=handle.anchor?gap:gap*1.25;
+    if(score<best||score===best&&handle.anchor){nearest=handle;best=score;}
+  }
+  return nearest;
+}
+
 export function bindCanvas(canvas,viewport,api){
   let gesture,path,preview,lastTap,lastActivation,pressTimer;
   let guides={};
@@ -117,19 +131,36 @@ export function bindCanvas(canvas,viewport,api){
     const matrix=canvas.getScreenCTM();
     return matrix?new DOMPoint(e.clientX,e.clientY).matrixTransform(matrix.inverse()):{x:0,y:0};
   }
+  function nearestNode(e){
+    const nodes=canvas.querySelectorAll('[data-handle="node"]');
+    // One shared transform covers all nodes, including rotations and reflections.
+    const matrix=nodes[0]?.parentNode.getScreenCTM();
+    if(!matrix)return;
+    const handles=Array.from(nodes,element=>{
+      const anchor=element.dataset.nodeKind==='anchor';
+      const x=anchor?element.x.baseVal.value+element.width.baseVal.value/2:element.cx.baseVal.value;
+      const y=anchor?element.y.baseVal.value+element.height.baseVal.value/2:element.cy.baseVal.value;
+      return {element,anchor,x:matrix.a*x+matrix.c*y+matrix.e,y:matrix.b*x+matrix.d*y+matrix.f};
+    });
+    return pickNode(handles,{x:e.clientX,y:e.clientY},e.pointerType)?.element;
+  }
+  let hovered;
+  function highlight(handle){
+    if(hovered===handle)return;
+    hovered?.removeAttribute('data-near');
+    hovered=handle;
+    hovered?.setAttribute('data-near','');
+    viewport.classList.toggle('vs-near-node',!!hovered);
+  }
   function nearestHandle(e,tool){
+    if(tool==='nodes')return nearestNode(e);
     let nearest,best=e.pointerType==='touch'?21:8;
     const direct=e.target.closest('[data-id]');
     if(tool==='select'&&direct&&api.selected().some(o=>o.id===direct.dataset.id))return null;
-    // Screen coordinates keep a 44px touch target at every zoom and resolve overlapping targets by distance.
     for(const handle of canvas.querySelectorAll('[data-handle]')){
       const box=handle.getBoundingClientRect();
       const gap=Math.hypot(e.clientX-box.x-box.width/2,e.clientY-box.y-box.height/2);
-      if(gap>best)continue;
-      const anchor=handle.getAttribute('data-node-kind')==='anchor';
-      if(!nearest||gap<best||anchor&&nearest.getAttribute('data-node-kind')!=='anchor'){
-        nearest=handle;best=gap;
-      }
+      if(gap<=best){nearest=handle;best=gap;}
     }
     return nearest;
   }
@@ -178,11 +209,12 @@ export function bindCanvas(canvas,viewport,api){
     paintPreview();
   }
   function clearGesture(restore=true){
-    clearTimeout(pressTimer);api.loupe(null);guides={};
+    clearTimeout(pressTimer);highlight();api.loupe(null);guides={};
     const g=gesture;
     if(!g)return;
     gesture=undefined;
-    if(restore&&g.before){api.restore(g.before);api.render();}
+    if(restore&&g.fill){g.fill.fillVector=g.initialVector;api.render();}
+    else if(restore&&g.before){api.restore(g.before);api.render();}
     if(canvas.hasPointerCapture(g.id))canvas.releasePointerCapture(g.id);
   }
   function interrupt(){
@@ -251,7 +283,7 @@ export function bindCanvas(canvas,viewport,api){
   }
   function penDown(e,p,tool){
     if(!canDraw())return;
-    if(path?.nodes.length>=(tool==='bezier'?2:3)&&distance(p,path.nodes[0].point)<12/api.zoom()){
+    if(path?.nodes.length>=(tool==='bezier'?2:3)&&distance(p,path.nodes[0].point)<(e.pointerType==='touch'?21:12)/api.zoom()){
       finishPath(true);e.preventDefault();return;
     }
     path??={tool,nodes:[]};
@@ -271,6 +303,7 @@ export function bindCanvas(canvas,viewport,api){
   }
   function down(e){
     if(e.button!==0||gesture||api.blocked())return;
+    highlight();
     const tool=api.tool(),nearby=['select','nodes','gradient'].includes(tool)?nearestHandle(e,tool):null;
     // Allow selection handles to extend into the gutter beside the artboard.
     if(!canvas.contains(e.target)&&!nearby)return;
@@ -302,7 +335,11 @@ export function bindCanvas(canvas,viewport,api){
         if(chosen.length!==1)return;
         const node=Number(handle.getAttribute('data-node'));
         if(mode==='node')api.setNode(node,adding);
-        begin(e,{mode,node,edge:handle.dataset.edge,before:clone(doc),start:p,original:clone(chosen[0]),paint:handle.getAttribute('data-paint'),endpoint:handle.getAttribute('data-endpoint')});
+        const paint=handle.getAttribute('data-paint');
+        const fill=paint==='fill'?api.fillDraft.get(chosen[0].id):null;
+        if(paint==='fill'&&!fill)return;
+        begin(e,{mode,node,edge:handle.dataset.edge,before:fill?null:clone(doc),start:p,original:clone(chosen[0]),
+          paint,fill,initialVector:fill?.fillVector,endpoint:handle.getAttribute('data-endpoint')});
       }else if(item&&!item.locked){
         if(tool==='nodes'){
           api.select(item.id,false,true);
@@ -337,6 +374,7 @@ export function bindCanvas(canvas,viewport,api){
   }
   function move(e){
     if(!gesture){
+      if(e.pointerType!=='touch')highlight(api.tool()==='nodes'?nearestNode(e):undefined);
       if(path&&e.pointerType!=='touch'){path.hover=point(e);paintPreview();}
       return;
     }
@@ -423,9 +461,9 @@ export function bindCanvas(canvas,viewport,api){
     }
     if(g.mode==='gradient'&&['fill','stroke'].includes(g.paint)&&['1','2'].includes(g.endpoint)){
       const o=doc.objects.find(item=>item.id===g.original.id),q=localPoint(o,p),key=g.paint+'Vector';
-      const vector={...paintVector(o,g.paint)};
+      const vector={...paintVector(g.fill||o,g.paint)};
       vector['x'+g.endpoint]=Math.max(-2,Math.min(3,q.x/o.w));
-      vector['y'+g.endpoint]=Math.max(-2,Math.min(3,q.y/o.h));o[key]=vector;
+      vector['y'+g.endpoint]=Math.max(-2,Math.min(3,q.y/o.h));(g.fill||o)[key]=vector;
     }
     api.render(false);e.preventDefault();
     if(g.pointer!=='mouse'&&['move','node','resize','draw','rotate'].includes(g.mode))api.loupe(p,e);
@@ -512,7 +550,8 @@ export function bindCanvas(canvas,viewport,api){
       }
       if(!api.options.pin)api.setTool('select');
     }
-    api.commit(g.before);api.render();
+    if(!g.fill)api.commit(g.before);
+    api.render();
     if(g.mode==='draw'&&api.doc().objects.some(o=>o.id===g.objectId))api.objectAdded?.(g.objectId);
     activateByTap(g,e);
   }
@@ -525,7 +564,7 @@ export function bindCanvas(canvas,viewport,api){
   function finishByKey(e){
     if(e.key==='Enter'&&path){e.preventDefault();finishPath();}
   }
-  const listeners={contextmenu:context,pointerdown:down,pointermove:move,pointerup:up,pointercancel:pointerCancel,lostpointercapture:pointerCancel,dblclick:finishByClick,keydown:finishByKey};
+  const listeners={pointerleave:()=>highlight(),contextmenu:context,pointerdown:down,pointermove:move,pointerup:up,pointercancel:pointerCancel,lostpointercapture:pointerCancel,dblclick:finishByClick,keydown:finishByKey};
   for(const [event,callback] of Object.entries(listeners))(event==='pointerdown'?viewport:canvas).addEventListener(event,callback);
   return {
     cancel,interrupt,undoPoint,finishPath,paintPreview,guides:()=>guides,hasPath:()=>Boolean(path?.nodes.length),active:()=>Boolean(gesture),

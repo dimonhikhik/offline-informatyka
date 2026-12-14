@@ -1,4 +1,4 @@
-import { button,icon,labeled,dialog,prefs,styleTools,copyAppearance,swatchPreview,field } from './studio.js';
+import { button,icon,labeled,dialog,prefs,styleTools,createFillDraft,copyAppearance,swatchPreview,field } from './studio.js';
 import { combinePaths,operations } from './boolean.js';
 import { exportDrawing } from './export.js';
 import { el,download } from '../../components/ui.js';
@@ -10,7 +10,7 @@ import { guideFor } from '../../practice/guide.js';
 import { blank,clone,uid,combined,LIMIT,MAX_LAYERS,validate,objectTransform,paintVector } from './model.js';
 import { svg,artwork,serialize,parseProject,sampleColor } from './svg.js';
 import { bindCanvas } from './canvas.js';
-import { contour,hasNodes,moveNode,removeNode,setNodeType,setSegmentType,splitPath,joinPath } from './nodes.js';
+import { contour,hasNodes,moveNode,nodeRemovalError,removeNodes,setNodeType,setSegmentType,splitPath,joinPath } from './nodes.js';
 import { alignSelection,distributeSelection,moveStack,reflectSelection } from './composition.js';
 import { formatPanel,editVectorText } from './format-panel.js';
 
@@ -66,6 +66,7 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
   const defaults={fill:'#b69aef',fill2:'#79aaff',fillMode:'solid',fillSpread:'pad',fillPattern:'diagonal',
     stroke:'#28354b',stroke2:'#79aaff',strokeMode:'solid',strokeSpread:'pad',strokeWidth:3,
     strokeDash:'solid',strokeCap:'round',strokeJoin:'round',opacity:1,bevel:false,shadow:false,shadowColor:'#000000'};
+  const fillDraft=createFillDraft();
   const host=el('section',{className:'vector-editor vector-studio','aria-label':'Векторний редактор'});
   const name=el('input',{value:'Мій малюнок.svg',maxlength:180,'aria-label':'Назва малюнка'});
   const status=el('p',{className:'vector-status','aria-live':'polite'},'Автозбереження на пристрої');
@@ -89,12 +90,20 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
     return output;
   }
 
+  let saveMessage=status.textContent;
+  function syncStatus(){
+    const preview=fillDraft.active&&status.dataset.phase!=='error';
+    const message=preview?'Заливку ще не застосовано':saveMessage;
+    if(status.textContent!==message)status.textContent=message;
+  }
   const autosave=createAutosave(async()=>{
     record=await fs.saveFile({...record,name:filename(),blob:serialize(committed),moduleId:'vector'});
     rememberWork?.(record,{position:getPosition()});
   },(phase,error)=>{
-    if(!disposed)status.dataset.phase=phase;
-    if(!disposed)status.textContent={dirty:'Є зміни…',saving:'Зберігаємо…',saved:'Збережено на пристрої'}[phase]??storageError(error);
+    if(disposed)return;
+    status.dataset.phase=phase;
+    saveMessage={dirty:'Є зміни…',saving:'Зберігаємо…',saved:'Збережено на пристрої'}[phase]??storageError(error);
+    syncStatus();
   },750);
   function historyName(before,after){
     const added=after.objects.find(o=>!before.objects.some(b=>o.id===b.id));
@@ -124,8 +133,13 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
     try{action();commit(before);}catch(error){doc=before;notify(storageError(error));}
     render();
   }
+  function fillPending(){
+    if(!fillDraft.active)return false;
+    notify('Спочатку застосуй або скасуй заливку внизу.');
+    return true;
+  }
   async function run(action,{flush=true}={}){
-    if(busy||disposed)return;
+    if(busy||disposed||fillPending())return;
     if(!endPath())return;
     gestures.interrupt();busy=true;host.inert=true;
     try{if(flush)await autosave.flush();await action();}
@@ -296,7 +310,8 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
     canvas.setAttribute('viewBox','0 0 '+doc.width+' '+doc.height);
     setZoom(zoom);
     const clip=svg('clipPath',{id:'vs-page'},svg('rect',{width:doc.width,height:doc.height}));
-    const content=svg('g',{id:'vector-artwork','clip-path':'url(#vs-page)'},...artwork(doc));
+    const drawing=fillDraft.active?{...doc,objects:doc.objects.map(fillDraft.view)}:doc;
+    const content=svg('g',{id:'vector-artwork','clip-path':'url(#vs-page)'},...artwork(drawing));
     canvas.replaceChildren(svg('defs',{},clip),content);
     if(options.grid||options.gridSnap){
       const step=options.step;
@@ -323,6 +338,7 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
       if((tool==='nodes'||tool==='add-node')&&hasNodes(object)){
         const path=contour({...object}),curve=path.type==='curve',last=path.points.length-1,anchors=[];
         const owner=index=>{
+          if(!curve)return index;
           const remainder=index%3;
           const anchor=remainder===1?index-1:remainder===2?index+1:index;
           return path.closed&&anchor===last?0:anchor;
@@ -343,7 +359,7 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
             const [ax,ay]=path.points[owner(index)];
             group.append(svg('line',{x1:ax*w,y1:ay*h,x2:x*w,y2:y*h,stroke:'#e18745','stroke-width':unit,'pointer-events':'none'}));
           }
-          const size=(control?6:8)*unit,marked=markedNode?.id===object.id&&markedNode.index===index;
+          const size=(control?6:coarse.matches?10:8)*unit,marked=markedNode?.id===object.id&&markedNode.index===index;
           if(marked)group.append(svg('circle',{cx:x*w,cy:y*h,r:12*unit,fill:'none',
             stroke:'#ce7c20','stroke-width':2.5*unit,'pointer-events':'none'}));
           const handle=svg(control?'circle':'rect',{
@@ -355,7 +371,7 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
         });
         group.append(...anchors);
       }else if(tool==='gradient'&&editingPaint){
-        const {x1,y1,x2,y2}=paintVector(object,editingPaint);
+        const {x1,y1,x2,y2}=paintVector(fillDraft.view(object),editingPaint);
         group.append(svg('line',{x1:x1*w,y1:y1*h,x2:x2*w,y2:y2*h,stroke:'#402299','stroke-width':2*unit,'pointer-events':'none'}));
         for(const [index,x,y] of [[1,x1,y1],[2,x2,y2]])group.append(svg('circle',{
           cx:x*w,cy:y*h,r:11*unit,fill:'#f8d96b',stroke:'#402299','stroke-width':2*unit,
@@ -386,12 +402,17 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
     canvas.append(overlay);gestures?.paintPreview();
   }
   function render(full=true){
+    if(fillDraft.active&&!fillDraft.matches(fillTargets())){
+      fillDraft.cancel();
+      if(editingPaint==='fill')setTool('select');
+      full=true;
+    }
     renderCanvas();
     if(!full)return;
     pathChanged(gestures?.hasPath());
     const items=selected();
     selectionLabel.textContent=items.length===1?items[0].label:items.length?'Вибрано: '+items.length:layer().name;
-    formats.sync();quickStyle.sync();syncGeometry();pageFields();syncNodeControls(items);
+    formats.sync();quickStyle.sync();syncFillActions();syncGeometry();pageFields();syncNodeControls(items);
     if(panelTab==='layers'&&!panel.hidden)renderLayers();
     toolHint.textContent=[toolChoices.find(([key])=>key===tool)?.[1]??(tool==='add-node'?'Додати вузол':'Напрям градієнта'),
       items.length?selectionLabel.textContent:doc.width+' × '+doc.height+' px'].join(' · ');
@@ -402,6 +423,7 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
   }
   function travel(direction,refresh=true){
     if(busy)return;
+    if(fillDraft.active){finishFill(false);return;}
     if(gestures.hasPath()){if(direction==='undo')gestures.undoPoint();return;}
     gestures.interrupt();
     const source=direction==='undo'?undo:redo,other=direction==='undo'?redo:undo;
@@ -460,15 +482,71 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
       panelButtons.push([id,control,mobile]);target.append(control);
     }
   }
-  const formats=formatPanel({defaults,selected,change,pickFill:()=>{
+  function fillTargets(){
+    const items=selected();
+    return items.length?items:[defaults];
+  }
+  function previewFill(action){
+    if(disposed||busy)return;
+    gestures.interrupt();
+    const targets=fillTargets();
+    if(targets.every(o=>o.type==='line'&&o.points.length===2)){
+      notify('Пряма не має площі для заливки. Її колір змінюється у «Контурі».');
+      formats.sync();quickStyle.sync();return;
+    }
+    fillDraft.edit(targets,action);
+    if(editingPaint==='fill'&&!['linear','radial'].includes(fillDraft.view(targets[0]).fillMode))setTool('select');
+    render();
+  }
+  function finishFill(apply){
+    if(!fillDraft.active||busy)return;
+    gestures.interrupt();
+    if(editingPaint==='fill'||tool==='eyedropper')setTool('select');
+    if(apply){
+      const targets=fillTargets();
+      if(fillDraft.matches(targets)){
+        const first=fillDraft.view(targets[0]);
+        if(first.fillMode==='solid')quickStyle.remember(first.fill);
+        change(()=>fillDraft.apply(targets));
+      }
+    }else{
+      fillDraft.cancel();render();
+    }
+    canvas.focus({preventScroll:true});
+  }
+  const fillLabel=el('span',{className:'vs-fill-label'});
+  const chipId=uid();
+  const fillChip=svg('svg',{class:'vs-fill-chip',viewBox:'0 0 32 32','aria-hidden':'true'});
+  const fillActions=el('div',{className:'vs-fill-actions',hidden:true,role:'group','aria-label':'Підтвердження заливки'},
+    el('div',{className:'vs-fill-preview',role:'status'},fillChip,
+      el('div',{},fillLabel,el('small',{},'Перегляд'))),
+    button('Скасувати',()=>finishFill(false)),
+    button('Застосувати',()=>finishFill(true),{className:'primary'}));
+  function syncFillActions(){
+    fillActions.hidden=!fillDraft.active;
+    host.classList.toggle('vs-fill-pending',fillDraft.active);
+    syncStatus();
+    if(!fillDraft.active)return;
+    const targets=fillTargets(),first=fillDraft.view(targets[0]);
+    fillLabel.textContent=targets[0]===defaults?'Нові фігури':targets.length>1?'Заливка × '+targets.length:'Заливка';
+    const sample={...fillDraft.get(first.id),id:chipId,type:'rect',x:0,y:0,w:32,h:32,angle:0,stroke:'none'};
+    fillChip.replaceChildren(...artwork({transparent:true,objects:[sample]}));
+    fillChip.classList.toggle('is-empty',first.fill==='none');
+  }
+  const formats=formatPanel({defaults,selected,change,fillDraft,previewFill,pickFill:()=>{
     activateTool('eyedropper');closePanel();canvas.focus({preventScroll:true});
     notify('Натисни потрібний колір на малюнку.');
   },editDirection:kind=>{
-    if(!endPath())return;editingPaint=kind;setTool('gradient');closePanel();render();
+    if(!endPath())return;
+    if(kind==='fill'){
+      previewFill(()=>{});
+      if(!fillDraft.active)return;
+    }
+    editingPaint=kind;setTool('gradient');closePanel();render();
   }});
-  const quickStyle=styleTools({selected,defaults,change,editText:()=>toText(selected()[0]),tool:()=>tool,openStyle:()=>openPanel('style')});
+  const quickStyle=styleTools({selected,defaults,change,fillDraft,previewFill,editText:()=>toText(selected()[0]),tool:()=>tool,openStyle:()=>openPanel('style')});
   formats.pane.prepend(quickStyle.panel);
-  formats.pane.addEventListener('change',e=>{if(e.target.type==='color')quickStyle.remember(e.target.value);});
+  formats.pane.addEventListener('change',e=>{if(e.target.type==='color'&&!fillDraft.active)quickStyle.remember(e.target.value);});
   panelBodies.set('style',formats.pane);
 
   const fromSelection=(label,action)=>button(label,()=>change(()=>{
@@ -560,6 +638,7 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
     copiedStyle=copyAppearance(selected()[0]);render();notify('Стиль скопійовано.');
   }
   function applyStyle(){
+    if(fillPending())return;
     if(!copiedStyle||!selected().length)return notify('Скопіюй стиль і вибери об’єкт.');
     change(()=>{for(const o of selected()){
       for(const key of Object.keys(copyAppearance(o)))delete o[key];
@@ -605,7 +684,7 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
   }
   const addNode=nodeButton('node-add','Додати','Додати вузол на контурі',toggleNodeInsertion);
   const deleteNode=nodeAction('node-delete','Видалити','Видалити вибраний вузол',object=>{
-    removeNode(object,activeNode);clearNodes();
+    setNode(removeNodes(object,nodeSelection));
   });
   const nodeTypeButtons=new Map([['corner','Кут','Кутовий вузол'],['smooth','Плавний','Гладкий вузол'],
     ['symmetric','Симетрія','Симетричний вузол']].map(([type,label,title])=>[type,
@@ -656,12 +735,13 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
     const path=object?contour({...object}):null;
     const curve=path?.type==='curve';
     const anchor=activeNode!==null&&Boolean(path?.points[activeNode])&&(!curve||activeNode%3===0);
-    const closed=path?.type==='polygon'||path?.closed;
     const canUseNode=anchor&&tool!=='add-node';
-    const minimum=curve?(closed?10:4):(closed?3:2);
     addNode.disabled=!object;
     addNode.setAttribute('aria-pressed',String(tool==='add-node'));
-    deleteNode.disabled=!canUseNode||path.points.length<=minimum;
+    const error=path&&nodeSelection.size?nodeRemovalError(path,nodeSelection):null;
+    deleteNode.disabled=!canUseNode||!!error;
+    deleteNode.title=error||(nodeSelection.size>1?'Видалити вибрані вузли':'Видалити вибраний вузол');
+    deleteNode.setAttribute('aria-label',deleteNode.title);
     const nodeType=curve?path.nodeTypes?.[activeNode/3]??'corner':'corner';
     for(const [type,control] of nodeTypeButtons){
       control.disabled=!canUseNode;control.setAttribute('aria-pressed',String(canUseNode&&type===nodeType));
@@ -709,6 +789,7 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
   function pickObject(object,focus=false){
     if(!endPath())return;
     setTool('select');select(object.id,false,focus);render();
+    canvas.focus({preventScroll:true});
     if(focus)focusSelection();
   }
   function renderLayers(){
@@ -722,7 +803,7 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
     objectsList.replaceChildren(...doc.objects.filter(object=>object.layer===current.id).reverse().map(object=>el('div',
       {className:'vector-layer'+(selectedIds.has(object.id)?' is-selected':'')},
       el('input',{type:'checkbox',checked:selectedIds.has(object.id),disabled:!selectable(object),'aria-label':'Вибрати '+object.label,
-        onChange:()=>{select(object.id,true);render();}}),
+        onChange:()=>{setTool('select');select(object.id,true);render();canvas.focus({preventScroll:true});}}),
       button([swatchPreview(object),el('span',{},object.label)],()=>pickObject(object),{className:'vector-layer-name',disabled:!selectable(object),title:object.label}),
       icon('ScanSearch','Наблизити · '+object.label,()=>pickObject(object,true),{disabled:!selectable(object)}),
       icon(object.hidden?'EyeOff':'Eye',object.hidden?'Показати об’єкт':'Сховати об’єкт',()=>change(()=>{object.hidden=!object.hidden;})),
@@ -815,11 +896,11 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
   }});
   const save=()=>run(async()=>{if(!record&&!autosave.dirty())autosave.change();await autosave.flush();},{flush:false});
   function exportFile(){
-    if(!endPath())return;
+    if(fillPending()||!endPath())return;
     try{exportDrawing(host,doc,filename());}catch(error){notify(error.message);}
   }
   function showHistory(){
-    if(!endPath())return;
+    if(fillPending()||!endPath())return;
     const current=undo.length;
     const entries=['Початок історії',...undo.map(o=>historyNames.get(o)),...redo.slice().reverse().map(o=>historyNames.get(o))];
     const list=el('div',{className:'vs-history'});
@@ -871,9 +952,11 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
       'Унизу зліва на телефоні можна ввімкнути вибір кількох об’єктів, збереження пропорцій та закріплення інструмента.',
       'Правий клік або тривале натискання на об’єкт відкриває дії. Стрілки переміщують на 1 px, Shift і стрілки — на 10 px.',
       'V — вибір, N — вузли, R — прямокутник, E — еліпс, T — текст, B — Безьє, H — рука.',
+      'Delete або Backspace видаляє вибрані об’єкти, а з вибраними вузлами — лише ці вузли. Під час малювання контуру видаляється остання точка.',
       'Shift зберігає пропорції. Alt тимчасово вимикає прив’язки. На телефоні закріпи пропорції кнопкою біля масштабу.',
       'Ctrl+D дублює, Ctrl+G групує, Ctrl+Shift+G розгруповує, Ctrl+Z скасовує дію або останню точку контуру.',
-      'Вибери колір знизу для заливки. Shift і колір змінюють контур. Для отворів у фігурі вибери два об’єкти й команду «Дії → Операції з контурами → Різниця».'
+      'Вибери колір заливки та переглянь його на малюнку. Унизу натисни «Застосувати» або «Скасувати». Esc також скасовує перегляд. Без виділення колір діятиме для нових фігур.',
+      'Shift і колір унизу змінюють контур. Для отворів у фігурі вибери два об’єкти й команду «Дії → Операції з контурами → Різниця».'
     ].map(text=>el('p',{},text)));
   }
   const inspectorToggle=icon('PanelRight','Сховати або показати властивості',()=>{
@@ -893,7 +976,7 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
     icon('Scan','Умістити полотно',fit),focusButton);
   const precision=el('div',{className:'vs-precision'},multiple,constrain,pin,option('snap','Magnet','Прив’язка до об’єктів'),
     option('grid','Grid3X3','Сітка'),icon('CircleHelp','Керування й клавіші',showHelp),inspectorToggle);
-  const bar=el('div',{className:'vs-bottom'},toolHint,quickStyle.footer,precision,zoomBar);
+  const bar=el('div',{className:'vs-bottom'},quickStyle.footer,toolHint,precision,zoomBar,fillActions);
   const workspace=el('div',{className:'vector-workspace'},nodeControls,viewport,pathActions);
   const menu=el('div',{className:'vs-context',hidden:true,'aria-label':'Дії з об’єктом'});
   const loupe=svg('svg',{class:'vs-loupe','aria-hidden':'true'},svg('use',{href:'#vector-artwork'}));
@@ -943,7 +1026,7 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
   host.append(top,tools,workspace,panel,phoneNav,bar,moreTools,menu,loupe);
   root.append(host);document.body.classList.add('vector-focus-mode');
   gestures=bindCanvas(canvas,viewport,{doc:()=>doc,tool:()=>tool,style:()=>({...defaults,layer:layer().id}),
-    options,context:contextMenu,loupe:showLoupe,selected,select,selectArea,multiSelect:()=>multiSelect,canDraw,setTool,render,commit,zoom:()=>zoom,
+    fillDraft,options,context:contextMenu,loupe:showLoupe,selected,select,selectArea,multiSelect:()=>multiSelect,canDraw,setTool,render,commit,zoom:()=>zoom,
     setNode,restore:value=>{doc=value;},blocked:()=>busy,notify,pathChanged,
     objectAdded:id=>toText(doc.objects.find(item=>item.id===id)),
     objectActivated:activateObject});
@@ -975,17 +1058,40 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
       const color=await sampleColor(snapshot,point);
       if(disposed||tool!=='eyedropper'||snapshot!==doc)return;
       if(!color){notify('У цій точці прозоре полотно.');return;}
-      change(()=>{
-        const items=selected();
-        quickStyle.remember(color);
-        for(const object of items.length?items:[defaults]){object.fill=color;object.fillMode='solid';}
-      });
+      previewFill(o=>{o.fill=color;o.fillMode='solid';o.fillOpacity=1;});
     }catch(error){if(!disposed)notify(error.message);}
   });
   host.addEventListener('click',event=>{
     if(nodeMore.open&&!nodeMore.contains(event.target))nodeMore.open=false;
   });
+  // Rebuilding the layers list or closing a popover can return focus to the page.
+  // Keep deletion scoped to this editor, including that neutral focus state.
+  function onEditKey(event){
+    if(!['Delete','Backspace','Escape'].includes(event.key)||event.defaultPrevented||event.isComposing||
+        busy||disposed||!host.isConnected||event.altKey||event.ctrlKey||event.metaKey)return;
+    const target=event.target;
+    if(!(target instanceof Element)||!host.contains(target)&&target!==root&&target!==document.body&&target!==document.documentElement)return;
+    if(document.querySelector('dialog[open]'))return;
+    if(event.key==='Escape'){
+      if(fillDraft.active){event.preventDefault();finishFill(false);}
+      return;
+    }
+    if(target.isContentEditable||target.closest('textarea,select,input:not([type=checkbox],[type=range],[type=color])'))return;
+    if(!gestures.hasPath()&&!selected().length)return;
+    event.preventDefault();
+    if(event.repeat||gestures.active()||navigation.active())return;
+    closeMenus();
+    if(gestures.hasPath()){gestures.undoPoint();return;}
+    if(tool==='add-node')return notify('Вимкни «Додати», щоб видаляти вузли.');
+    if(tool==='nodes'&&activeNode!==null){
+      if(deleteNode.disabled)return notify(deleteNode.title);
+      deleteNode.click();
+    }else change(()=>remove(selected()));
+    canvas.focus({preventScroll:true});
+  }
+  window.addEventListener('keydown',onEditKey);
   host.addEventListener('keydown',event=>{
+    if(event.key==='Escape'&&fillDraft.active)return;
     if(busy||event.defaultPrevented||event.target.closest('input,textarea,select,dialog'))return;
     const key=(/^Key[A-Z]$/.test(event.code)?event.code.slice(3):event.key).toLowerCase(),command=event.ctrlKey||event.metaKey;
     if(!event.altKey&&['+','=','-','0','1'].includes(key)){
@@ -1016,11 +1122,6 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
       if(gestures.hasPath?.()){gestures.cancel();return;}
       closePanel();selectedIds.clear();clearNodes();setTool('select');render();
     }
-    if(['Delete','Backspace'].includes(event.key)&&selected().length&&!gestures.hasPath()){
-      event.preventDefault();
-      if(tool==='nodes'||tool==='add-node'){if(!deleteNode.disabled)deleteNode.click();}
-      else change(()=>remove(selected()));
-    }
     const delta={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[event.key];
     if(delta&&selected().length){
       event.preventDefault();
@@ -1049,6 +1150,7 @@ export function mount(root,{filesystem:fs,notify,fileId,rememberWork,resume}) {
       catch{return confirm('Малюнок не збережено. Вийти й втратити зміни?');}
     },
     dispose(){
+      window.removeEventListener('keydown',onEditKey);
       disposed=true;viewportObserver.disconnect();cancelAnimationFrame(resizeFrame);cancelAnimationFrame(zoomFrame);cancelAnimationFrame(frame);navigation.dispose();gestures.dispose();autosave.dispose();textDialog?.close();
       document.body.classList.remove('vector-focus-mode');window.removeEventListener('beforeunload',leave);
       phoneLayout.removeEventListener('change',switchPanelLayout);

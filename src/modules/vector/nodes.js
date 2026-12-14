@@ -163,6 +163,28 @@ export function moveNode(o,index,p){
     alignHandles(o,node,index,typeAt(o,node),index===incoming?outgoing:incoming);
   }
 }
+export function nodeRemovalError(o,selection){
+  const curve=o.type==='curve',closed=o.type==='polygon'||o.closed;
+  const count=curve?curveSegments(o)+(closed?0:1):o.points.length;
+  const step=curve?3:1;
+  if(!selection.size||[...selection].some(i=>!Number.isInteger(i)||i<0||i%step||i>=count*step))
+    return 'Для видалення вибери квадратні вузли. Жовті точки керують вигином.';
+  if(count-selection.size<(closed?3:2))return closed?
+    'У замкненому контурі має залишитися щонайменше 3 вузли.':
+    'У відкритому контурі має залишитися щонайменше 2 вузли.';
+}
+
+// Remove in reverse order so every index still points to the original vertex.
+// Keep a neighbour selected, so another Delete never falls through to the object.
+export function removeNodes(o,selection){
+  const unique=new Set(selection),error=nodeRemovalError(o,unique);
+  if(error)throw new Error(error);
+  const indices=[...unique].sort((a,b)=>b-a);
+  for(const index of indices)removeNode(o,index);
+  const last=o.points.length-1-(o.type==='curve'&&o.closed?3:0);
+  return Math.min(indices.at(-1),last);
+}
+
 export function removeNode(o,index){
   if(!Number.isInteger(index)||!o.points[index])throw new Error('Спочатку натисни білий вузол, який хочеш видалити.');
   if(o.type!=='curve'){

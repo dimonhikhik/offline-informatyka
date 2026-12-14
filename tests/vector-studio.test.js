@@ -2,7 +2,9 @@ import { bindNavigation } from '../src/modules/vector/navigation.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { blank,shape,validate,clone } from '../src/modules/vector/model.js';
-import { contour } from '../src/modules/vector/nodes.js';
+import { pickNode } from '../src/modules/vector/canvas.js';
+import { createFillDraft } from '../src/modules/vector/studio.js';
+import { contour,removeNodes } from '../src/modules/vector/nodes.js';
 import { createShape,setPreset,resizeFrom,snapOffsets } from '../src/modules/vector/geometry.js';
 import { combinePaths } from '../src/modules/vector/boolean.js';
 
@@ -104,4 +106,74 @@ test('Touch released over the long-press menu does not turn the next drag into a
   send(win,'pointerup',3);
   assert.equal(nav.active(),false);
   nav.dispose();
+});
+
+test('Node picking uses screen pixels and favours a vertex without hiding its nearby tangent',()=>{
+  const a={x:100,y:100,anchor:true},b={x:120,y:100,anchor:true},control={x:109,y:100,anchor:false};
+  assert.equal(pickNode([a],{x:112,y:100},'mouse'),a);
+  assert.equal(pickNode([a],{x:123,y:100},'mouse'),undefined);
+  assert.equal(pickNode([a],{x:123,y:100},'touch'),a);
+  assert.equal(pickNode([a,b],{x:113,y:100},'touch'),b);
+  for(const pair of [[a,control],[control,a]]){
+    assert.equal(pickNode(pair,{x:105,y:100},'mouse'),a);
+    assert.equal(pickNode(pair,{x:109,y:100},'touch'),control);
+  }
+});
+
+test('Deleting anchors preserves a valid contour and protects tangents and minimum point counts',()=>{
+  const oval=contour(shape('ellipse',0,0,120,70));
+  const before=clone(oval);
+  assert.throws(()=>removeNodes(oval,[1]),/квадратні/);
+  assert.throws(()=>removeNodes(oval,[0,6]),/щонайменше 3/);
+  assert.deepEqual(oval,before);
+  assert.equal(removeNodes(oval,[0]),0);
+  assert.deepEqual(oval.points[0],oval.points.at(-1));
+  assert.equal(oval.nodeTypes.length,3);
+  assert.equal(validate({...blank(),objects:[oval]}).objects[0].points.length,10);
+  const poly=shape('polygon',0,0,100,100),points=clone(poly.points);
+  assert.equal(removeNodes(poly,[4,1]),1);
+  assert.deepEqual(poly.points,[points[0],points[2],points[3]]);
+  assert.throws(()=>removeNodes(poly,[0]),/щонайменше 3/);
+  const open=contour(shape('line',0,0,120,50,{points:[[0,0],[.5,.5],[1,0]]}),true);
+  assert.equal(removeNodes(open,[6]),3);
+  assert.throws(()=>removeNodes(open,[3]),/щонайменше 2/);
+});
+
+test('A fill preview is isolated from autosave, supports cancel and applies only to its selection',()=>{
+  const draft=createFillDraft();
+  const objects=[shape('rect',1,2,50,30,{meshColors:['#000000','#ffffff','#333333','#888888']}),
+    shape('ellipse',4,5,90,60)];
+  const original=clone(objects);
+  draft.edit(objects,o=>{if(o.meshColors)o.meshColors[0]='#eeaa77';o.fillMode='mesh';});
+  assert.equal(draft.view(objects[0]).meshColors[0],'#eeaa77');
+  assert.deepEqual(objects,original);
+  draft.cancel();
+  assert.deepEqual(draft.view(objects[0]),original[0]);
+  draft.edit(objects,o=>{o.fill='#00ff00';});
+  draft.edit(objects,o=>{o.fill='#aaffcc';});
+  const actual=validate({...blank(),objects}).objects;
+  actual[1].x=80;
+  draft.apply(actual);
+  assert.deepEqual(actual.map(o=>o.fill),['#aaffcc','#aaffcc']);
+  assert.equal(actual[1].x,80);
+  assert.ok(!draft.active);
+  draft.edit([objects[0]],o=>{o.fill='#ff0000';});
+  draft.apply([objects[1]]);
+  assert.deepEqual(objects,original);
+});
+
+test('Default paint and open curve fills change only after confirmation',()=>{
+  const defaults={fill:'#000000'},draft=createFillDraft();
+  draft.edit([defaults],o=>{o.fill='#111111';});
+  assert.equal(defaults.fill,'#000000');
+  draft.apply([defaults]);
+  assert.equal(defaults.fill,'#111111');
+  const curve=shape('curve',0,0,200,100);
+  draft.edit([curve],o=>{o.fill='#cc3300';});
+  assert.ok(draft.view(curve).fillOpen);
+  assert.ok(!curve.fillOpen);
+  draft.apply([curve]);
+  const saved=validate({...blank(),objects:[curve]}).objects[0];
+  assert.ok(saved.fillOpen);
+  assert.ok(!saved.closed);
 });

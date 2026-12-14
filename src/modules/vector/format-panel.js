@@ -20,10 +20,10 @@ function stopsFor(object,kind) {
     .sort((a,b)=>a.offset-b.offset);
 }
 
-export function formatPanel({selected,defaults,change,editDirection,pickFill}) {
+export function formatPanel({selected,defaults,change,editDirection,pickFill,fillDraft,previewFill}) {
   const pane=el('div',{className:'vector-format'});
   const fields=[];
-  const current=()=>selected()[0]??defaults;
+  const current=()=>fillDraft.view(selected()[0]??defaults);
   function apply(action) {
     change(()=>{
       const items=selected();
@@ -39,31 +39,35 @@ export function formatPanel({selected,defaults,change,editDirection,pickFill}) {
     fields.push(()=>{const value=current()[key]??defaults[key];if(type==='checkbox')input.checked=!!value;else input.value=type==='color'?color(value):value;});
     return label(text,input);
   }
-  function choice(text,key,choices) {
-    const input=el('select',{onChange:()=>apply(object=>{object[key]=input.value;})},...options(choices));
+  function choice(text,key,choices,update=apply) {
+    const input=el('select',{onChange:()=>update(object=>{object[key]=input.value;})},...options(choices));
     fields.push(()=>{input.value=current()[key]??defaults[key];});
     return label(text,input);
   }
   function paint(kind,title) {
-    const mode=el('select',{onChange:()=>apply(o=>{
+    const editPaint=kind==='fill'?previewFill:apply;
+    const mode=el('select',{onChange:()=>editPaint(o=>{
       o[kind+'Mode']=mode.value==='none'?'solid':mode.value;
       if(mode.value==='none')o[kind]='none';
       else if(o[kind]==='none')o[kind]=kind==='fill'?'#b69aef':'#28354b';
     })},...options(kind==='fill'?{...paintChoices,pattern:'Візерунок',mesh:'Сітковий градієнт'}:paintChoices));
-    const primary=el('input',{type:'color',onChange:()=>apply(o=>{o[kind]=primary.value;})});
-    const secondary=el('input',{type:'color',onChange:()=>apply(o=>{o[kind+'2']=secondary.value;})});
-    const secondLabel=label('Другий колір',secondary);
-    const colors=grid(label('Тип',mode),label('Колір',primary),secondLabel);
+    const primary=el('input',{type:'color',onChange:()=>editPaint(o=>{
+      o[kind]=primary.value;
+      if(kind==='fill'&&o.fillOpacity===0)o.fillOpacity=1;
+    })});
+    const secondary=el('input',{type:'color',onChange:()=>editPaint(o=>{o[kind+'2']=secondary.value;})});
+    const typeLabel=label('Тип',mode),firstLabel=label('Колір',primary),secondLabel=label('Другий колір',secondary);
+    const colors=grid(typeLabel,firstLabel,secondLabel);
     const picker=kind==='fill'?el('div',{className:'vector-small-actions'},
       button([toolSymbol('eyedropper'),el('span',{},'Піпетка')],pickFill,{
         className:'vector-fill-eyedropper',title:'Вибрати колір заливки з малюнка',
         'aria-label':'Вибрати колір заливки з малюнка'
       })):null;
-    const pattern=kind==='fill'?choice('Візерунок','fillPattern',meshes):null;
+    const pattern=kind==='fill'?choice('Візерунок','fillPattern',meshes,editPaint):null;
     const mesh=el('div',{className:'vector-fields'});
     if(kind==='fill'){
       for(const [i,text] of ['Верх ліворуч','Верх праворуч','Низ ліворуч','Низ праворуч'].entries()){
-        const input=el('input',{type:'color',onChange:()=>apply(o=>{
+        const input=el('input',{type:'color',onChange:()=>editPaint(o=>{
           o.meshColors??=[color(o.fill),color(o.fill2),color(o.fill2),color(o.fill)];
           o.meshColors[i]=input.value;
         })});
@@ -72,13 +76,13 @@ export function formatPanel({selected,defaults,change,editDirection,pickFill}) {
       }
     }
     const stops=el('div',{className:'vector-gradient-stops'});
-    const spread=choice('Повтор',kind+'Spread',{pad:'Без повторення',reflect:'Відбиття',repeat:'Повторення'});
+    const spread=choice('Повтор',kind+'Spread',{pad:'Без повторення',reflect:'Відбиття',repeat:'Повторення'},editPaint);
     const preset=el('select',{onChange:()=>{
       const colors=presets[preset.value];
-      if(colors)apply(o=>{o[kind+'Stops']=colors.map((color,index)=>({color,offset:index/(colors.length-1)}));});
+      if(colors)editPaint(o=>{o[kind+'Stops']=colors.map((color,index)=>({color,offset:index/(colors.length-1)}));});
       preset.value='';
     }},...options({'':'Обрати…',sunset:'Помаранчевий',blue:'Блакитний',gray:'Чорно-білий'}));
-    const addStop=button([toolSymbol('Plus'),'Точка'],()=>apply(o=>{
+    const addStop=button([toolSymbol('Plus'),'Точка'],()=>editPaint(o=>{
       const list=stopsFor(o,kind);
       if(list.length>=24)return;
       let index=0;
@@ -93,7 +97,8 @@ export function formatPanel({selected,defaults,change,editDirection,pickFill}) {
       const o=current(),active=o[kind]==='none'?'none':paintMode(o,kind);
       mode.value=active;
       primary.value=color(o[kind]);
-      primary.disabled=active==='none'||active==='mesh'||active==='linear'||active==='radial';
+      firstLabel.hidden=active!=='solid'&&active!=='pattern';
+      typeLabel.style.gridColumn=firstLabel.hidden||active==='pattern'?'1 / -1':'';
       secondary.value=color(o[kind+'2']);
       secondLabel.hidden=active!=='pattern';
       if(pattern)pattern.hidden=active!=='pattern';
@@ -109,13 +114,13 @@ export function formatPanel({selected,defaults,change,editDirection,pickFill}) {
           update(p=>{p.offset=Number(position.value)/100;});
         }});
         const swatch=el('input',{type:'color',value:point.color,'aria-label':'Колір точки '+(i+1),onChange:()=>update(p=>{p.color=swatch.value;})});
-        function update(action){apply(o=>{const list=stopsFor(o,kind);if(list[i]){action(list[i]);o[kind+'Stops']=list;}});}
+        function update(action){editPaint(o=>{const list=stopsFor(o,kind);if(list[i]){action(list[i]);o[kind+'Stops']=list;}});}
         return el('div',{className:'vector-stop'},swatch,position,el('span',{},'%'),
-          button('×',()=>apply(o=>{const list=stopsFor(o,kind);if(list.length>2&&list[i]){list.splice(i,1);o[kind+'Stops']=list;}}),
+          button('×',()=>editPaint(o=>{const list=stopsFor(o,kind);if(list.length>2&&list[i]){list.splice(i,1);o[kind+'Stops']=list;}}),
             {disabled:list.length<=2,'aria-label':'Видалити точку '+(i+1)}));
       }));
     });
-    return el('details',{open:false},el('summary',{},title),colors,picker,pattern,mesh,gradient,
+    return el('details',{'data-paint':kind},el('summary',{},title),colors,picker,pattern,mesh,gradient,
       kind==='stroke'?grid(
         field('Товщина','strokeWidth','number',{min:0,max:50,step:.5}),
         choice('Лінія','strokeDash',{solid:'Суцільна',dash:'Штрихи',dot:'Крапки','dash-dot':'Штрих і крапка'}),
