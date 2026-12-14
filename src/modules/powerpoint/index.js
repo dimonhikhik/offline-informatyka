@@ -2,8 +2,8 @@ import { mountPresentationOffline } from '../../app/presentation-offline.js';
 import { isHostedSite } from '../../core/platform.js';
 import { button,decorate,icon } from './controls.js';
 import { commandSearch } from './search.js';
-import { office,el,cleanName,clamp } from '../office/shared.js';
-import { blank,read,slide,object,imageData,toPptx,safeLink,SLIDE_TRANSITIONS,SLIDE_ASPECTS,SLIDE_FONTS,SLIDE_LAYOUTS,SLIDE_THEMES,
+import { office,el,clamp } from '../office/shared.js';
+import { blank,read,slide,object,imageData,toPptx,pptxFilename,safeLink,SLIDE_TRANSITIONS,SLIDE_ASPECTS,SLIDE_FONTS,SLIDE_LAYOUTS,SLIDE_THEMES,
   ANIMATION_EFFECTS,ANIMATION_TRIGGERS,animationFor,orderedAnimations } from './model.js';
 import { bindSlideCanvas,objectLabel,renderSlide } from './canvas.js';
 import { showSlides } from './show.js';
@@ -661,7 +661,7 @@ export function mount(root,context){
     commitNotes();
     let openShareDialog,blob,filename;
     await app.run(async()=>{
-      filename=cleanName(app.state.name).replace(/\.pptx$/i,'')+'.pptx';
+      filename=pptxFilename(app.state.name);
       // Load the share UI only on demand. The LAN editor keeps the existing export workflow.
       ({openShareDialog}=await import('./share.js'));
       blob=await toPptx(app.state);
@@ -669,7 +669,7 @@ export function mount(root,context){
     if(blob&&app.host.isConnected)openShareDialog(openForm,blob,filename);
   }
   async function exportPptx(){
-    const filename=cleanName(app.state.name)+'.pptx';
+    const filename=pptxFilename(app.state.name);
     let blob;
     await app.run(async()=>{blob=await toPptx(app.state);});
     if(!blob||!app.host.isConnected)return;

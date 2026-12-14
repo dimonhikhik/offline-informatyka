@@ -70,3 +70,21 @@ test('якщо браузер відхиляє PPTX або підтримує т
     assert.equal(shareData(new Blob(['example']),'Урок.pptx',device),null);
   }
 });
+
+test('звичайні слайди завантажуються як PowerPoint, навіть якщо генератор повернув ZIP',async t=>{
+  const {blank,toPptx,pptxFilename}=await import('../src/modules/powerpoint/model.js');
+  assert.equal(pptxFilename('Мій урок.PPTX.zip'),'Мій урок.pptx');
+  assert.equal(pptxFilename('1.2.3.pptx.pptx'),'1.2.3.pptx');
+  assert.equal(pptxFilename('Моя тема'),'Моя тема.pptx');
+  const zip=new Blob(['PK\x03\x04test'],{type:'application/zip'});
+  window.PptxGenJS=class {
+    addSlide(){return {};}
+    write(){return zip;}
+  };
+  t.after(()=>{delete window.PptxGenJS;});
+  const doc=blank();
+  for(const slide of doc.slides)slide.objects=[];
+  const file=await toPptx(doc);
+  assert.equal(file.type,'application/vnd.openxmlformats-officedocument.presentationml.presentation');
+  assert.deepEqual(await file.arrayBuffer(),await zip.arrayBuffer());
+});

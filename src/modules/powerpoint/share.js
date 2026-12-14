@@ -1,7 +1,6 @@
 import { el } from '../office/shared.js';
 import { button,icon } from './controls.js';
-
-const pptxType='application/vnd.openxmlformats-officedocument.presentationml.presentation';
+import { pptxType } from './model.js';
 
 // Some browsers share links but reject Office files. Check this exact file before offering the picker.
 export function shareData(blob,filename,device=navigator){

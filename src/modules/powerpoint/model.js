@@ -312,8 +312,18 @@ function xmlText(value){
     .replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[char]));
 }
 
+export const pptxType='application/vnd.openxmlformats-officedocument.presentationml.presentation';
+
+export function pptxFilename(name){
+  const stem=cleanName(name).replace(/(?:\.(?:pptx|zip))+$/i,'').trimEnd();
+  return (stem||'Презентація')+'.pptx';
+}
+
 async function preserveSlideMetadata(blob,slides){
-  if(!slides.some(item=>item.title||item.advance||item.transition!=='none'||item.objects.some(object=>object.type==='table'||object.animation.effect!=='none')))return blob;
+  if(!slides.some(item=>item.title||item.advance||item.transition!=='none'||item.objects.some(object=>object.type==='table'||object.animation.effect!=='none'))) {
+    // PptxGenJS labels raw output as ZIP. Mobile browsers can append .zip even with a download name.
+    return blob.slice(0,blob.size,pptxType);
+  }
   // PptxGenJS handles slide content; add native slide metadata to the generated parts.
   const files=unzipSync(new Uint8Array(await blob.arrayBuffer()));
   slides.forEach((item,index)=>{
@@ -327,7 +337,7 @@ async function preserveSlideMetadata(blob,slides){
     body=applyAnimationTiming(body,item.objects);
     files[path]=strToU8(body);
   });
-  return new Blob([zipSync(files,{level:4})],{type:'application/vnd.openxmlformats-officedocument.presentationml.presentation'});
+  return new Blob([zipSync(files,{level:4})],{type:pptxType});
 }
 
 export async function toPptx(input){
