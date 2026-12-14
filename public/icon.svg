@@ -1,10 +1,46 @@
-﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <defs><linearGradient id="tile" x1="5" y1="4" x2="60" y2="64" gradientUnits="userSpaceOnUse"><stop stop-color="#daf9a6"/><stop offset="1" stop-color="#a6db65"/></linearGradient></defs>
-  <rect x="2" y="2" width="60" height="60" rx="18" fill="url(#tile)"/>
-  <rect x="7" y="7" width="50" height="50" rx="14" stroke="#f1ffdc" stroke-opacity=".55"/>
-  <path d="m22 22-10 10 10 10m20-20 10 10-10 10" stroke="#253b26" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M32 29v14" stroke="#253b26" stroke-width="5" stroke-linecap="round"/>
-  <circle cx="32" cy="21" r="3" fill="#253b26"/>
-  <circle cx="51" cy="51" r="9" fill="#b4a1ef" stroke="#19251e" stroke-width="3"/>
-  <path d="m47 51 3 3 5-6" stroke="#253124" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <title>Інформатика офлайн</title>
+  <defs>
+    <linearGradient id="shell" x2=".7" y2="1">
+      <stop stop-color="#f8f5ff"/><stop offset=".45" stop-color="#c9aeff"/><stop offset=".7" stop-color="#e0d3ff"/><stop offset="1" stop-color="#b69aff"/>
+    </linearGradient>
+    <linearGradient id="side" x2=".4" y2="1">
+      <stop stop-color="#a067ff"/><stop offset=".55" stop-color="#8228f9"/><stop offset="1" stop-color="#5406b6"/>
+    </linearGradient>
+    <linearGradient id="rim" x2=".25" y2="1">
+      <stop stop-color="#703dc1"/><stop offset=".7" stop-color="#9461e6"/><stop offset="1" stop-color="#f3ebff"/>
+    </linearGradient>
+    <radialGradient id="glass" cx=".1" cy=".02" r=".94">
+      <stop stop-color="#825adb"/><stop offset=".46" stop-color="#23114d"/><stop offset=".8" stop-color="#130332"/><stop offset="1" stop-color="#1d0845"/>
+    </radialGradient>
+    <linearGradient id="lime" x2=".45" y2="1">
+      <stop stop-color="#ebff73"/><stop offset="1" stop-color="#a9fa00"/>
+    </linearGradient>
+  </defs>
+  <path fill="#400888" d="M19 113h83q-1 13-14 13H29q-10 0-10-13"/>
+  <path fill="#621ec1" d="m20 120 69 1q-1 5-7 5H29q-8 0-9-6"/>
+  <path fill="url(#side)" d="M85 12q9 0 15 7l14 16q8 9 7 21l-4 47q-1 14-30 16L69 66Z"/>
+  <path fill="#ca6dff" opacity=".53" d="M106 33q0-3 3 0 11 10 10 26l-10-8q-2-1-2-4Z"/>
+  <path fill="#9a6bee" d="M5 99q0 18 17 19l61 1q15 0 16-16l1-39Z"/>
+  <path fill="url(#shell)" d="M5 96Q6 60 11 35q2-12 17-15 30-5 54-8 17-2 18 20 .5 39-3 64-1 20-16 20l-61-2Q5 113 5 96"/>
+  <path fill="#fff" d="M15 32q3-9 17-10 13-2 11 0-1 1-10 3-9 1-16 8-3 2-2-1"/>
+  <path fill="#fff" opacity=".36" d="M93 15q7 6 7 19 0 43-3 65-2 18-20 17 14-3 16-16 4-28 5-66 0-13-5-19"/>
+  <path fill="url(#rim)" d="M12 83q1-30 5-43 2-9 15-11 13-3 42-5 15-1 16 11 1 17-1 43-1 13-12 13l-53 2q-13 0-12-10"/>
+  <path fill="#0c0227" d="M16 75q0-19 3-30 3-10 14-12 17-4 40-5 15-1 17 11 1 19-2 36-1 11-12 12-24 3-49 1-11-1-11-13"/>
+  <path fill="url(#glass)" d="M18 72q0-15 3-26 2-9 15-12 16-3 36-4 14-1 15 11 1 17-2 33-1 9-11 11-24 2-44 0-12-1-12-13"/>
+  <g fill="#d9c7ff" opacity=".85">
+    <path d="M22 49q2-11 13-13 6-.5 2 3-9 5-13 11-3 4-2-1"/>
+    <ellipse cx="43" cy="38" rx="3.4" ry="1.8" transform="rotate(-23 43 38)"/>
+  </g>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <path d="m32 50 12 7-12 8m12 6q9 9 19-1" stroke="#c3ff25" stroke-width="6.2"/>
+    <path d="M72 49v13" stroke="#bcff15" stroke-width="8.5"/>
+    <path d="m26 71-2 3m7-3-2 3m48-5-2 3m7-3-2 3" stroke="#ff61a7" stroke-width="3.7"/>
+    <path d="M30 103h4" stroke="#aff800" stroke-width="5"/>
+    <path d="M31 102h1" stroke="#eeff92" stroke-width="1.5"/>
+  </g>
+  <path fill="#7240cc" d="M43 100q.5-3 3-3h38q4 0 3 4l-.5 3q-.5 3-3 3H46q-4 0-3.5-3Z"/>
+  <rect x="46" y="100" width="37" height="4" rx="1" fill="#160733"/>
+  <path fill="url(#lime)" d="M108 3q1-3 2 0c1 8 4 10 10 12q3 1 0 2c-8 1-11 5-14 11q-1 3-2 0c-1-7-3-10-11-11q-3-1 0-2c8-1 12-4 15-12"/>
+  <path fill="#f2ffab" opacity=".56" d="M94 16q11-2 15-13-1 10-3 11-2 2-12 2"/>
 </svg>

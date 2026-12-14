@@ -13,6 +13,8 @@ test('маніфест актуальний і не містить API чи пр
   assert.equal(new Set(paths).size,paths.length);
   assert.ok(paths.every(path=>/^(?:index\.html|src\/|public\/(?:icon\.svg|images\/))/.test(path)));
   assert.ok(paths.includes('index.html'));
+  assert.ok(paths.includes('public/icon.svg'));
+  assert.ok(paths.includes('public/images/favicon.svg'));
   assert.ok(paths.includes('src/app/main.js'));
   assert.ok(paths.includes('src/modules/powerpoint/index.js'));
   assert.ok(paths.includes('src/modules/powerpoint/pptx-import.js'));
