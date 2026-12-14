@@ -8,12 +8,14 @@ export async function exportFile(id) {
   if (!file) throw new Error('Файл уже видалено.');
   return {name:file.name,blob:file.blob};
 }
-export async function saveFile({id,name,blob,moduleId='import',createdAt=Date.now()}) {
+export async function saveFile({id,name,blob,moduleId='import',createdAt=Date.now(),pythonVersions}) {
   if (!(blob instanceof Blob)) throw new Error('Файл має містити дані.');
   name = String(name).trim();
   if (!name || name.length > 180 || /[\\/\x00-\x1f]/.test(name)) throw new Error('Назва: 1–180 символів, без слешів і керівних символів.');
   if (!id) { const bytes = crypto.getRandomValues(new Uint8Array(16)); id = Array.from(bytes,x=>x.toString(16).padStart(2,'0')).join(''); }
   const record = {id,name,blob,moduleId,createdAt,updatedAt:Date.now(),size:blob.size,type:blob.type,schemaVersion:1};
+  // Keep private checkpoints with the local record, out of exports and shared files.
+  if(moduleId==='python'&&pythonVersions?.length)record.pythonVersions=pythonVersions;
   await transaction('readwrite',store => store.put(record));
   return record;
 }

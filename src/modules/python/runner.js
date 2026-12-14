@@ -1,25 +1,11 @@
 import { el } from '../../components/ui.js';
 import { normalizePackages } from './libraries.js';
 
-const indexURL = new URL('../../vendor/pyodide/', import.meta.url);
-let cachedSources;
+import { indexURL,loadSources,prepareReload } from './offline.js';
+
 let transport,attached,latest;
 let configuredPackages=[];
-
-function readSource(file) {
-  return fetch(new URL(file, import.meta.url)).then(response=>{
-    if(!response.ok)throw new Error('Не вдалося завантажити файли Python. Перевір підключення до ноутбука.');
-    return response.text();
-  });
-}
-
-function loadSources() {
-  cachedSources??=Promise.all([readSource('worker.js'),readSource('tkinter.py')]).catch(error=>{
-    cachedSources=undefined;
-    throw error;
-  });
-  return cachedSources;
-}
+let offlineReload=false;
 
 function sandboxDocument(origin) {
   const policy = "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob: "+indexURL.href+
@@ -76,17 +62,27 @@ function createTransport(onMessage) {
     onMessage({type:'loading'});
     timeout=setTimeout(()=>{if(sequence===token)fail('Час завантаження вичерпано. Перевір Wi-Fi й повтори спробу.');},45000);
     try{
-      const [[source,tkSource]]=await Promise.all([loadSources(),frameReady]);
+      const [{source,tkSource,runtime}]=await Promise.all([loadSources(),frameReady]);
       if(sequence!==token)return;
       const channel=new MessageChannel();
       port=channel.port1;
       port.onmessage=({data})=>{
         if(sequence!==token||!data||typeof data.type!=='string')return;
         if(data.type==='ready'||data.type==='error')clearTimeout(timeout);
+        if(data.type==='ready'){
+          data.offlineReady=true;
+          data.offlineReload=offlineReload;
+          if(!offlineReload)prepareReload(runtime).then(ready=>{
+            if(!ready||sequence!==token)return;
+            offlineReload=true;
+            data.offlineReload=true;
+            onMessage({type:'offline',offlineReady:true,offlineReload:true});
+          });
+        }
         onMessage(data);
       };
       frame.contentWindow.postMessage({
-        type:'start',source,sequence:token,assets:{indexURL:indexURL.href,tkSource,packages}
+        type:'start',source,sequence:token,assets:{indexURL:indexURL.href,tkSource,packages,runtime}
       },'*',[channel.port2]);
     }catch(error){
       if(sequence===token)fail(error?.message||'Не вдалося підготувати Python.');

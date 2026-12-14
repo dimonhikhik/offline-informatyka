@@ -2,295 +2,411 @@ import { el,download } from '../../components/ui.js';
 import { createAutosave } from '../../core/storage/autosave.js';
 import { storageError } from '../../core/storage/database.js';
 import { guideFor } from '../../practice/guide.js';
-import { blankProject,readProject,projectBlob,scriptBlob,projectExtension,cleanProjectName,addProjectFile,checkFilename,maxFileSize,maxTotalSize } from './project.js';
+import { blankProject,readProject,projectBlob,scriptBlob,projectExtension,cleanProjectName,addProjectFile,checkFilename,maxFileSize,maxTotalSize,savingsExample } from './project.js';
 import { createRunner } from './runner.js';
 import { createGuide } from './guide.js';
 import { createTkView } from './tk-view.js';
 import { libraries,normalizePackages,readPackages,savePackages } from './libraries.js';
+import { createCode } from './code.js';
+import { createChecks } from './checks.js';
+import { createPlayback } from './playback.js';
+import { icon } from './icons.js';
+import { block,action,compact,prefs,modal,historyDialog,revisions,diagnosticPanel,explain,shareScript } from './studio.js';
 
-const button=(label,onClick,attrs={})=>el('button',{type:'button',onClick,...attrs},label);
-const icon=(mark,label,onClick,attrs={})=>button(mark,onClick,{title:label,'aria-label':label,...attrs});
-const isScript=name=>/\.py$/i.test(name);
-const keywords=new Set('and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield match case True False None'.split(' '));
-const builtins=new Set('print input int str float bool len range list dict set tuple sum min max sorted open enumerate round abs zip type'.split(' '));
-const syntax=/#.*|"""[\s\S]*?(?:"""|$)|'''[\s\S]*?(?:'''|$)|"(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?|\b(?:0[xob][a-f\d]+|\d+(?:\.\d+)?)\b|\b[A-Za-z_][A-Za-z_\d]*\b/gi;
-
-function paintCode(node,text,enabled){
-  if(!enabled||text.length>30000){node.textContent=text+'\n';return;}
-  const fragment=document.createDocumentFragment();
-  let end=0;
-  for(const match of text.matchAll(syntax)){
-    const token=match[0],start=match.index;
-    const kind=token.startsWith('#')?'comment':/^['"]/.test(token)?'string':/^\d/.test(token)?'number':
-      keywords.has(token)?'keyword':builtins.has(token)?'builtin':null;
-    if(!kind)continue;
-    fragment.append(text.slice(end,start),el('span',{className:'python-token-'+kind},token));
-    end=start+token.length;
+if(typeof document!=='undefined'){
+  await Promise.all(['studio','code','checks'].map(file=>new Promise((resolve,reject)=>{
+    const link=el('link',{rel:'stylesheet',href:new URL(file+'.css',import.meta.url)});
+    link.onload=resolve;link.onerror=reject;document.head.append(link);
+  })));
+  // A previously cached shell may still import the old editor layout.
+  for(const sheet of document.styleSheets){
+    if(sheet.href?.split('?')[0]!==new URL('../../styles/main.css',import.meta.url).href)continue;
+    const i=Array.from(sheet.cssRules).findIndex(r=>r.href==='./python.css');
+    if(i>=0)sheet.deleteRule(i);
   }
-  fragment.append(text.slice(end),'\n');
-  node.replaceChildren(fragment);
 }
+const isScript=name=>/\.py$/i.test(name);
+const phone=()=>matchMedia('(max-width:675px) and (min-height:481px), (max-width:559px)').matches;
+const button=(label,onClick,attrs={})=>el('button',{type:'button',onClick,...attrs},label);
 
 export function mount(root,{filesystem,notify,fileId,rememberWork,resume}){
-  let project=blankProject(),record,active=project.entry,disposed=false,opening=false,loading=Promise.resolve();
-  let state='boot',runtimePackages=[],guideKey,session=false,renderFrame,outputFrame,dialog;
-  let selectedPackages=readPackages(),failedPackages=[];
-  let transcript='',outputCapped=false;
-  const positions=new Map();
-  const host=el('section',{className:'python-editor','aria-label':'Середовище Python','data-view':'code'});
-  const name=el('input',{value:'Моя програма',maxlength:125,'aria-label':'Назва проєкту'});
+  let project=blankProject(),record,active=project.entry,disposed=false,opening=false,loading=Promise.resolve(),manual=false;
+  let state='boot',runtimePackages=[],guideKey,session=false,dialog,selectedPackages=readPackages(),failedPackages=[];
+  let offlineReady=false,reloadReady=false,interactiveInput=false,tab='result',revision=0,runRevision,seek=false,pending,diagnostic;
+  let transcript='',chunks=[],outputFrame,lastInput,answers=[],frames=[];
+  const positions=new Map(),points=new Map();
+  const host=el('section',{className:'python-editor py-lab','aria-label':'Середовище Python','data-theme':prefs.get('theme','light')});
+  const name=el('input',{className:'py-title',value:'Моя програма',maxlength:125,'aria-label':'Назва проєкту',onInput:()=>autosave.change()});
+  const cursor=el('span',{className:'py-cursor'});
   const status=el('span',{className:'python-status',role:'status'},'Готуємо Python…');
+  const version=el('span',{className:'py-version'},'Python');
   const files=el('div',{className:'python-file-tabs','aria-label':'Файли проєкту'});
-  const editor=el('textarea',{className:'python-source','aria-label':'Код програми',wrap:'off',spellcheck:'false',
-    autocapitalize:'off',autocorrect:'off',autocomplete:'off',maxlength:maxFileSize});
-  const ink=el('pre',{className:'python-highlight','aria-hidden':'true'});
-  const gutter=el('pre',{className:'python-lines','aria-hidden':'true'});
-  const terminal=el('pre',{className:'python-terminal',tabindex:0,'aria-label':'Вивід програми'});
-  const stdin=el('textarea',{rows:3,maxlength:20000,'aria-label':'Рядки для input()',placeholder:'Один рядок на кожен input()'});
-  const inputExplanation=el('p',{className:'python-note'},'Задай відповіді у порядку викликів input().');
-  const inputValue=el('input',{type:'text',maxlength:2000,'aria-label':'Відповідь для input()',autocomplete:'off'});
-  const inputLabel=el('label',{className:'python-input-prompt'},'Введи значення',inputValue);
-  const inputForm=el('form',{className:'python-live-input',hidden:true,onSubmit:event=>{
-    event.preventDefault();
-    if(state!=='input')return;
-    const value=inputValue.value;
-    inputValue.value='';inputForm.hidden=true;
-    setState('running','Виконуємо…');
-    runner.send({type:'input',value});
-  }},inputLabel,el('button',{type:'submit',className:'primary'},'Ввести'));
-  const result=el('section',{className:'python-pane python-result','aria-label':'Результат'},terminal,inputForm,
-    el('details',{className:'python-stdin'},el('summary',{},'Рядки для input()'),inputExplanation,stdin));
-  const tk=createTkView(message=>{if(session||state==='running'||state==='input')runner.send(message);});
-  const tkIntro=el('p',{className:'python-note'},'Запусти програму з Tkinter, щоб побачити її вікно.');
-  const tkPane=el('section',{className:'python-pane python-window','aria-label':'Вікно Tkinter'},tkIntro,tk.element);
-  const guidePane=el('section',{className:'python-pane python-guide-pane','aria-label':'Довідка Python'});
-  const packageList=el('div',{className:'python-packages'});
   const activeFile=()=>project.files.find(file=>file.name===active);
-  const getPosition=()=>({file:active,start:editor.selectionStart,end:editor.selectionEnd,top:editor.scrollTop,left:editor.scrollLeft});
+  const code=createCode({
+    onChange(text){activeFile().text=text;edited();},
+    onBreakpoints(lines){points.set(active,lines);},
+    onCursor(line,col){cursor.textContent='Ряд. '+line+' · Стовп. '+col;},
+    onFocus(focused){if(focused&&phone()&&!inputForm.matches(':focus-within'))collapse(true);}
+  });
+  const editor=code.editor;
+  code.element.addEventListener('focusin',event=>{if(phone()&&event.target.matches('input'))collapse(true);});
+  const getPosition=()=>({file:active,...code.getPosition()});
   const autosave=createAutosave(async()=>{
+    const pythonVersions=revisions(record,manual);manual=false;
     record=await filesystem.saveFile({...record,name:cleanProjectName(name.value)+projectExtension,
-      blob:projectBlob(project),moduleId:'python'});
+      blob:projectBlob(project),pythonVersions,moduleId:'python'});
     if(!disposed)rememberWork?.(record,{position:getPosition()});
   },(phase,error)=>{
     if(disposed)return;
+    const text={dirty:'Є зміни',saving:'Зберігаємо…',saved:'Збережено',error:'Помилка збереження'}[phase];
     saveButton.dataset.state=phase;
-    const title={dirty:'Є зміни',saving:'Зберігаємо…',saved:'Збережено на пристрої'}[phase]??storageError(error);
-    saveButton.title=title;
-    saveButton.setAttribute('aria-label',title);
-    if(phase==='error')notify(title);
+    saveButton.lastChild.textContent=text;
+    saveButton.title=phase==='error'?storageError(error):text+' · Мої файли';
+    if(phase==='error')notify(saveButton.title);
   },650);
-
-  function syncScroll(){
-    ink.scrollTop=editor.scrollTop;ink.scrollLeft=editor.scrollLeft;gutter.scrollTop=editor.scrollTop;
+  async function save(){
+    if(!record&&!autosave.dirty())autosave.change();
+    manual=autosave.dirty();
+    try{await autosave.flush();}catch(error){notify(storageError(error));}
   }
-  function paint(){
-    renderFrame=undefined;
-    paintCode(ink,editor.value,isScript(active));
-    const count=editor.value.split('\n').length;
-    gutter.textContent=Array.from({length:count},(_,i)=>i+1).join('\n')+'\n';
-    syncScroll();
+  async function history(){
+    try{
+      await autosave.flush();
+      if(!disposed)historyDialog(host,record,next=>loadDocument(()=>({next,title:name.value,stored:record,restore:true})));
+    }catch(error){notify(storageError(error));}
   }
-  function codeChanged(){
-    activeFile().text=editor.value;
-    autosave.change();
-    renderFrame??=requestAnimationFrame(paint);
+  function edited(){
+    revision++;checks.invalidate();autosave.change();
+    if(playback.current()||diagnostic){
+      playback.reset();diagnostic=undefined;issue.replaceChildren();code.highlight(0);paintOutput();
+      generated.hidden=issue.hidden=false;
+      if(state==='ready')status.textContent='Код змінено';
+    }
+    updateControls();
   }
-  editor.addEventListener('input',codeChanged);
-  editor.addEventListener('scroll',syncScroll);
-  stdin.addEventListener('input',()=>{project.input=stdin.value;autosave.change();});
-  name.addEventListener('input',()=>autosave.change());
-
-  function replaceSelection(text,selectFrom){
-    const start=editor.selectionStart,end=editor.selectionEnd;
-    if(editor.value.length-(end-start)+text.length>editor.maxLength)return;
-    editor.focus({preventScroll:true});
-    editor.setRangeText(text,start,end,'end');
-    if(selectFrom!==undefined)editor.setSelectionRange(start+selectFrom,start+selectFrom);
-    codeChanged();
-  }
-  function pair(left,right){
-    const chosen=editor.value.slice(editor.selectionStart,editor.selectionEnd);
-    replaceSelection(left+chosen+right,chosen?undefined:left.length);
-  }
-  function moveCaret(direction){
-    const current=direction<0?editor.selectionStart:editor.selectionEnd;
-    const target=editor.selectionStart===editor.selectionEnd?current+direction:current;
-    const index=Math.max(0,Math.min(editor.value.length,target));
-    editor.focus({preventScroll:true});editor.setSelectionRange(index,index);
-  }
-  const keyboard=el('div',{className:'python-keys','aria-label':'Символи Python'});
-  for(const [text,hint,action] of [
-    ['⇥','Відступ 4 пробіли',()=>replaceSelection('    ')],[':','Двокрапка',()=>replaceSelection(':')],
-    ['()','Круглі дужки',()=>pair('(',')')],['[]','Квадратні дужки',()=>pair('[',']')],
-    ['""','Лапки',()=>pair('"','"')],['=','Знак рівності',()=>replaceSelection('=')],
-    ['_','Підкреслення',()=>replaceSelection('_')],['#','Коментар',()=>replaceSelection('#')],
-    ['‹','Курсор ліворуч',()=>moveCaret(-1)],['›','Курсор праворуч',()=>moveCaret(1)]
-  ]){
-    const key=icon(text,hint,action);
-    key.addEventListener('pointerdown',event=>event.preventDefault());
-    keyboard.append(key);
-  }
-  editor.addEventListener('keydown',event=>{
-    if(event.isComposing)return;
-    if(event.key==='Tab'&&!event.shiftKey){event.preventDefault();replaceSelection('    ');return;}
-    if(event.key!=='Enter'||event.ctrlKey||event.metaKey||!isScript(active))return;
-    const start=editor.selectionStart,line=editor.value.slice(editor.value.lastIndexOf('\n',start-1)+1,start);
-    const indent=line.match(/^[ \t]*/)[0]+(line.trimEnd().endsWith(':')?'    ':'');
-    event.preventDefault();replaceSelection('\n'+indent);
-  });
-
   function renderFiles(){
-    files.replaceChildren(...project.files.map(file=>button(file.name,()=>openFile(file.name),
-      {'aria-pressed':file.name===active,title:file.name===project.entry?'Головний файл':file.name})));
-    const otherSize=project.files.reduce((size,file)=>size+(file.name===active?0:file.text.length),0);
+    files.replaceChildren(...project.files.map(f=>{
+      const item=action(isScript(f.name)?'FileCode':'FileText',f.name,()=>openFile(f.name),
+        {'aria-pressed':String(f.name===active)});
+      if(f.name===project.entry)item.append(el('small',{},'Головний'));
+      return item;
+    }));
+    const current=files.querySelector('[aria-pressed=true]');
+    if(current.offsetLeft<files.scrollLeft||current.offsetLeft+current.offsetWidth>files.scrollLeft+files.clientWidth)
+      files.scrollLeft=current.offsetLeft;
+    const otherSize=project.files.reduce((size,f)=>size+(f.name===active?0:f.text.length),0);
     editor.maxLength=Math.min(maxFileSize,maxTotalSize-otherSize);
     mainFile.disabled=!isScript(active)||active===project.entry;
     removeFile.disabled=active===project.entry;
     exportPy.disabled=!isScript(active);
-    runButton.title='Запустити '+project.entry;
+    share.disabled=!isScript(active);
+    runButton.title='Запустити '+project.entry+' · Ctrl+Enter';
+    runFile.textContent=project.entry;
+    const prefix=editor.value.slice(0,editor.selectionStart);
+    cursor.textContent='Ряд. '+prefix.split('\n').length+' · Стовп. '+(prefix.length-prefix.lastIndexOf('\n'));
+    updateControls();
   }
   function openFile(filename,position){
-    if(filename!==active)positions.set(active,getPosition());
+    if(!project.files.some(f=>f.name===filename))return;
+    if(active!==filename)positions.set(active,getPosition());
+    else if(!position)position=getPosition();
     active=filename;
-    const saved=position??positions.get(filename);
-    const text=activeFile().text;
-    editor.value=text;
-    editor.setAttribute('aria-label',isScript(active)?'Код '+active:'Файл '+active);
-    const start=Math.min(text.length,Math.max(0,Number(saved?.start)||0));
-    const end=Math.min(text.length,Math.max(start,Number(saved?.end)||start));
-    editor.setSelectionRange(start,end);
-    paint();
-    editor.scrollTop=Number(saved?.top)||0;editor.scrollLeft=Number(saved?.left)||0;syncScroll();
+    code.open(activeFile().text,active,{...(position??positions.get(active)),breakpoints:points.get(active)});
+    const marker=playback.current()??diagnostic;
+    if(marker?.file===active)code.highlight(marker.line,playback.current()?'step':'error');
     renderFiles();
   }
+  const checks=createChecks({project:()=>project,change:()=>{syncTask();autosave.change();},run:testRun,stop,notify});
+  const task=action('NotebookText','Завдання',()=>{
+    if(project.task)toggleTask(taskBox.hidden);else checks.editTask();
+  });
+  const taskText=el('span',{});
+  const taskBox=block('py-task',icon('Lightbulb'),taskText,compact('Pencil','Редагувати умову',checks.editTask));
+  function toggleTask(open){taskBox.hidden=!open;task.setAttribute('aria-pressed',String(open));}
+  function syncTask(){
+    if(taskText.textContent===project.task)return;
+    taskText.textContent=project.task;toggleTask(!!project.task);
+  }
+  const guidePane=block('python-guide-pane');
+  const tk=createTkView(message=>{if(session||busy())runner.send(message);});
+  const tkIntro=el('p',{},'Запусти програму з Tkinter, щоб побачити її вікно.');
+  const tkPane=block('python-window',tkIntro,tk.element);
+  const terminal=el('pre',{className:'python-terminal',tabindex:0,'aria-label':'Вивід програми'});
+  const stdin=el('textarea',{rows:3,maxlength:20000,'aria-label':'Рядки для input()',placeholder:'Один рядок на кожен input()',
+    onInput:()=>{project.input=stdin.value;autosave.change();syncInput();}});
+  const inputExplanation=el('p',{});
+  const inputCount=el('small',{});
+  const prepared=el('details',{className:'python-stdin'},el('summary',{},icon('Keyboard'),'Вхідні дані',inputCount,icon('ChevronDown')),inputExplanation,stdin);
+  function syncInput(){inputCount.textContent=project.input?project.input.split('\n').length+' ряд.':'';}
+  const inputValue=el('input',{type:'text',maxlength:2000,'aria-label':'Відповідь для input()',autocomplete:'off',autocapitalize:'off'});
+  const inputPrompt=el('label',{for:'python-answer'});
+  inputValue.id='python-answer';
+  const inputForm=el('form',{className:'python-live-input',hidden:true,onSubmit:event=>{
+    event.preventDefault();
+    if(state!=='input')return;
+    const value=inputValue.value;
+    answers.push(value);inputValue.value='';inputForm.hidden=true;
+    setState('running','Виконуємо…');runner.send({type:'input',value});
+  }},inputPrompt,block('py-row',inputValue,el('button',{type:'submit',className:'py-primary'},icon('CornerDownLeft'),'Ввести')));
+  const playback=createPlayback({points,source:name=>project.files.find(f=>f.name===name)?.text,display:frame=>{
+    if(frame.file!==active)openFile(frame.file);
+    code.highlight(frame.line,'step');paintOutput(frame.offset);
+    issue.hidden=true;generated.hidden=true;
+    setState('ready','Крок · рядок '+frame.line);
+  },finish:()=>{code.highlight(0);finish(!diagnostic);}});
+  const runFile=el('span',{});
+  const issue=block('py-diagnostic'),generated=block('py-generated');
+  const example=()=>loadDocument(()=>({next:blankProject(savingsExample),title:savingsExample.title}));
+  const welcome=block('py-welcome',el('p',{},'Натисни «Запустити», щоб побачити результат.'),
+    action('CirclePlay','Приклад «Скарбничка»',example));
+  const log=block('py-log',welcome,terminal,issue,generated);
+  const repeat=compact('ListRestart','Повторити з тими ж даними',()=>run('repeat'));
+  const copy=compact('Copy','Скопіювати вивід',async()=>{
+    const value=terminal.textContent+(issue.hidden?'':diagnostic?.detail??'');
+    try{await navigator.clipboard.writeText(value);}
+    catch{
+      const area=el('textarea',{rows:8,readonly:true},value);
+      modal(host,'Скопіюй вивід',area);area.select();
+    }
+  });
+  const clear=compact('Eraser','Очистити консоль',()=>{clearOutput();updateControls();});
+  const result=block('python-result',block('py-row py-console-head',icon('Terminal'),runFile,repeat,copy,clear),
+    log,inputForm,playback.vars,prepared);
+  const panes={result,tests:checks.element,tk:tkPane,guide:guidePane};
+  const tabs=block('py-tabs');
+  const tabButtons={};
+  for(const [id,mark,label] of [['result','Terminal','Консоль'],['tests','ListChecks','Тести'],['tk','AppWindow','Вікно Tkinter'],['guide','BookOpen','Довідка']]){
+    const btn=action(mark,label,()=>{
+      if(phone()&&tab===id&&!host.classList.contains('py-collapsed'))collapse(true);else show(id);
+    },{'data-tab':id});
+    tabs.append(btn);tabButtons[id]=btn;
+  }
+  function collapse(value){
+    host.classList.toggle('py-collapsed',value);
+    for(const [id,b] of Object.entries(tabButtons))b.setAttribute('aria-pressed',String(tab===id&&(!value||!phone())));
+  }
+  function show(id){
+    if(id==='code'){collapse(phone());return;}
+    tab=id;host.classList.remove('py-focus');
+    for(const [key,pane] of Object.entries(panes))pane.hidden=key!==id;
+    collapse(false);
+  }
 
-  const panes={result,tk:tkPane,guide:guidePane},tabs=new Map();
-  const nav=el('nav',{className:'python-nav','aria-label':'Панелі Python'});
-  for(const [key,mark,label] of [['code','‹›','Код'],['result','▤','Вивід'],['tk','▣','Вікно'],['guide','?','Довідка']]){
-    const control=button(el('span',{},el('b',{'aria-hidden':'true'},mark),label),()=>show(key),{'aria-pressed':'false'});
-    tabs.set(key,control);nav.append(control);
+  function paintOutput(offset=transcript.length){
+    cancelAnimationFrame(outputFrame);outputFrame=undefined;
+    terminal.replaceChildren();
+    for(const {start,text,stream} of chunks){
+      if(start>=offset)break;
+      terminal.append(el('span',{'data-stream':stream},text.slice(0,offset-start)));
+    }
+    log.scrollTop=log.scrollHeight;
   }
-  function show(key){
-    host.dataset.view=key;
-    const right=key==='code'?'result':key;
-    for(const [id,pane] of Object.entries(panes))pane.hidden=id!==right;
-    for(const [id,control] of tabs)control.setAttribute('aria-pressed',String(id===key));
-  }
-  function appendOutput(value){
-    if(typeof value!=='string'||!value.length||outputCapped)return;
-    const free=100000-transcript.length;
-    transcript+=value.slice(0,free);
-    if(value.length>free){transcript+='\n… Вивід скорочено.\n';outputCapped=true;}
-    outputFrame??=requestAnimationFrame(()=>{
-      outputFrame=undefined;terminal.textContent=transcript;terminal.scrollTop=terminal.scrollHeight;
-    });
+  function appendOutput(text,stream='stdout'){
+    if(!text||transcript.length>=100000)return;
+    const start=transcript.length;
+    text=text.slice(0,100000-start);transcript+=text;
+    const last=chunks.at(-1);
+    if(last?.stream===stream)last.text+=text;else chunks.push({start,text,stream});
+    outputFrame??=requestAnimationFrame(()=>paintOutput(playback.current()?.offset));
   }
   function clearOutput(){
-    transcript='';outputCapped=false;terminal.textContent='';
-    cancelAnimationFrame(outputFrame);outputFrame=undefined;
+    transcript='';chunks=[];diagnostic=undefined;frames=[];
+    playback.reset();code.highlight(0);
+    issue.replaceChildren();generated.replaceChildren();welcome.hidden=true;paintOutput();
   }
-  function setState(next,message){
-    state=next;status.textContent=message;
-    runButton.disabled=opening||['boot','running','input'].includes(next);
-    stopButton.disabled=!session&&!['running','input'].includes(next);
-    runButton.textContent=next==='error'?'↻ Python':'▶ Запустити';
+  function jump(file,line,column){
+    if(file!==active)openFile(file);
+    if(file===active)code.jump(line,column);
+  }
+  function fix(file,line,offset){
+    jump(file,line,offset+1);
+    if(active===file)code.insert(':');
+  }
+  function finish(ok){
+    issue.hidden=false;generated.hidden=false;
+    if(diagnostic){
+      const source=project.files.find(f=>f.name===diagnostic.file)?.text;
+      issue.replaceChildren(diagnosticPanel(diagnostic,source,jump,fix));
+      if(diagnostic.name==='EOFError'&&!interactiveInput)prepared.open=true;
+      if(source!=null){
+        if(active!==diagnostic.file)openFile(diagnostic.file);
+        code.highlight(diagnostic.line,'error');
+      }
+      show('result');
+    }
+    setState('ready',!ok?'Помилка у програмі':session?'Вікно відкрите':'Виконано');
+    paintOutput();
+    if(diagnostic)log.scrollTop=issue.offsetTop-6;
+  }
+  function renderGenerated(items){
+    generated.replaceChildren();
+    for(const {name:filename,text} of items){
+      const row=block('py-row',icon('FileText'),
+        button(filename,()=>modal(host,filename,el('pre',{className:'py-history-preview'},text)),{title:'Переглянути '+filename}),
+        compact('Download','Завантажити '+filename,()=>download(new Blob([text],{type:'text/plain;charset=utf-8'}),filename)),
+        action('Save','До проєкту',()=>{
+          try{
+            const prev=project.files.find(f=>f.name===filename);
+            if(prev){
+              if(!confirm('Замінити вміст «'+filename+'» результатом виконання?'))return;
+              if(text.length>maxFileSize||project.files.reduce((n,f)=>n+(f===prev?0:f.text.length),text.length)>maxTotalSize)
+                throw Error('Зменш обсяг файлів проєкту.');
+              prev.text=text;points.delete(filename);
+            }else addProjectFile(project,filename,text);
+            openFile(filename);edited();row.remove();
+          }catch(error){notify(error.message);}
+        },{title:'Зберегти '+filename+' у проєкт'}));
+      generated.append(row);
+    }
+  }
+  function busy(){return state==='running'||state==='input';}
+  function updateControls(){
+    runButton.disabled=opening||busy()||state==='boot';
+    stepButton.disabled=opening||busy()||state!=='ready';
+    stopButton.disabled=!session&&!busy()&&!playback.current()&&!pending;
+    repeat.disabled=!lastInput||stepButton.disabled;
+    clear.disabled=busy();copy.disabled=!transcript&&!diagnostic;
+    undo.disabled=!code.canUndo();redo.disabled=!code.canRedo();
+    host.dataset.state=state;host.dataset.playback=String(!!playback.current());
+    runButton.lastChild.textContent=state==='error'?'Повторити':'Запустити';
+  }
+  function setState(next,text){state=next;status.textContent=text;updateControls();}
+  function clearSession(){
+    inputForm.hidden=true;inputValue.value='';tk.clear();tkIntro.hidden=false;session=false;
+  }
+  function sendRun(stdin,debug=false,testing=false){
+    const main=project.files.find(f=>f.name===project.entry);
+    runRevision=revision;
+    runner.send({type:'run',code:main.text,name:main.name,files:project.files.filter(f=>f!==main),stdin,debug,testing});
+  }
+  function run(mode){
+    if(opening||busy())return;
+    if(state==='error'){clearOutput();runner.start();return;}
+    if(state!=='ready')return;
+    if(mode==='step'&&playback.current()){show('result');playback.next();return;}
+    editor.blur();clearSession();clearOutput();show('result');prepared.open=false;
+    answers=mode==='repeat'?[...lastInput]:project.input?project.input.split('\n'):[];
+    seek=mode!=='step'&&Array.from(points.values()).some(list=>list.length);
+    const debug=mode==='step'||seek;
+    setState('running',debug?'Записуємо кроки…':'Виконуємо…');
+    sendRun(answers,debug);
+  }
+  function settleTest(error){
+    if(!pending)return;
+    const test=pending;pending=null;clearTimeout(test.timer);
+    test.resolve({output:test.output,error:error||test.error});
+  }
+  function testRun(input){
+    if(opening||state!=='ready')throw Error('Дочекайся готовності Python.');
+    clearSession();clearOutput();
+    setState('running','Перевіряємо…');
+    return new Promise(resolve=>{
+      const timer=setTimeout(()=>{
+        // Keep the batch waiting until the fresh worker can accept the next test.
+        pending.error='Час виконання перевищив 5 с. Перевір умову циклу.';
+        pending.recovering=true;
+        runner.restart();
+      },5000);
+      pending={resolve,timer,output:''};
+      sendRun(input?input.split('\n'):[],false,true);
+    });
+  }
+  function stop(){
+    if(playback.current()&&!session){playback.end();return;}
+    if(pending?.recovering){checks.cancel();settleTest('Зупинено');updateControls();return;}
+    if(!session&&!busy())return;
+    checks.cancel();settleTest('Зупинено');
+    clearSession();playback.reset();code.highlight(0);
+    appendOutput('\nВиконання зупинено.\n');runner.restart();
   }
   function receive(message){
     if(disposed)return;
-    if(message.type==='loading'){
-      runtimePackages=[];failedPackages=[];renderPackages();renderGuide();
-      setState('boot','Готуємо Python…');return;
+    const {type}=message;
+    if(type==='loading'){
+      if(pending&&!pending.recovering){checks.cancel();settleTest('Перезапуск Python');}
+      runtimePackages=[];failedPackages=[];renderGuide();setState('boot','Готуємо Python…');return;
     }
-    if(message.type==='ready'){
-      runtimePackages=Array.isArray(message.packages)?message.packages.filter(name=>Object.hasOwn(libraries,name)):[];
+    if(type==='ready'||type==='offline'){
+      offlineReady=!!message.offlineReady;reloadReady=!!message.offlineReload;
+      offline.lastChild.textContent=reloadReady?'Офлайн-копія':offlineReady?'Офлайн у вкладці':'Потрібна мережа';
+      offline.title=offline.lastChild.textContent;offline.setAttribute('aria-label',offline.title);
+      offline.dataset.ready=reloadReady?'reload':offlineReady?'tab':'no';
+      if(type==='offline')return;
+      runtimePackages=normalizePackages(message.packages);
       failedPackages=normalizePackages(message.failedPackages);
-      inputExplanation.textContent=message.interactiveInput===true?'Заповни наперед або вводь відповіді під час виконання.':'Задай по одному рядку на кожен виклик input().';
-      renderPackages();renderGuide();
-      setState('ready',typeof message.version==='string'?'Python '+message.version.slice(0,30)+' · готово':'Готово до запуску');
-      if(failedPackages.length){
-        const warning='Не вдалося підключити: '+failedPackages.map(key=>libraries[key][0]).join(', ')+'. Повтори спробу в налаштуваннях Python.';
-        status.textContent=warning;notify(warning);
+      interactiveInput=!!message.interactiveInput;
+      inputExplanation.textContent=interactiveInput?'Заповни наперед або вводь відповіді під час виконання.':'У цьому браузері заповни по одному рядку на кожен виклик input() перед запуском.';
+      if(!interactiveInput&&/\binput\s*\(/.test(activeFile().text))prepared.open=true;
+      renderGuide();version.textContent='Python '+message.version;setState('ready','Готово');
+      if(pending?.recovering){settleTest();updateControls();}
+      if(failedPackages.length)notify('Не вдалося підключити '+failedPackages.map(key=>libraries[key][0]).join(', ')+'. Повтори спробу в налаштуваннях.');
+      return;
+    }
+    if(type==='status'){status.textContent=message.message;return;}
+    if(type==='error'){
+      clearSession();
+      if(pending)settleTest(message.message);
+      else{welcome.hidden=true;appendOutput(message.message+'\n','stderr');show('result');}
+      setState(message.fatal===false?'ready':'error','Не вдалося запустити');return;
+    }
+    if(pending){
+      if(type==='output'&&message.stream==='stdout')pending.output+=message.text;
+      if(type==='diagnostic')pending.error=message.name+' · '+explain(message);
+      if(type==='done'){
+        settleTest(message.interactive?'Вікно Tkinter потребує ручної перевірки.':undefined);
+        setState('ready','Перевірено');
       }
       return;
     }
-    if(message.type==='status'&&typeof message.message==='string'){status.textContent=message.message.slice(0,200);return;}
-    if(message.type==='output'){appendOutput(message.text);return;}
-    if(message.type==='input'){
-      const prompt=typeof message.prompt==='string'?message.prompt.slice(0,300):'Введи значення';
-      inputLabel.firstChild.textContent=prompt||'Введи значення';
-      setState('input','Очікуємо введення…');inputForm.hidden=false;show('result');
-      return;
+    if(type==='output'){appendOutput(message.text,message.stream);return;}
+    if(type==='input'){
+      inputPrompt.textContent=message.prompt||'Введи значення';
+      setState('input','Очікуємо введення');inputForm.hidden=false;show('result');
+      prepared.open=false;inputValue.focus({preventScroll:true});return;
     }
-    if(message.type==='tk'&&message.model&&typeof message.model==='object'){
-      const visible=Array.isArray(message.model.windows)&&message.model.windows.length>0||!!message.model.dialog;
-      if(visible&&!session)show('tk');
-      session=visible;tk.update(message.model);tkIntro.hidden=visible;
-      stopButton.disabled=!session&&!['running','input'].includes(state);
-      return;
+    if(type==='tk'&&message.model){
+      const visible=!!(message.model.windows?.length||message.model.dialog);
+      if(visible&&!session){show('tk');status.textContent='Вікно відкрите';}
+      session=visible;tk.update(message.model);tkIntro.hidden=visible;updateControls();return;
     }
-    if(message.type==='done'){
-      session=message.interactive===true;
-      inputForm.hidden=true;
-      setState('ready',session?'Вікно відкрите':message.ok?'Виконано':'Помилка у програмі');
-      if(!message.ok)show('result');
-      return;
+    if(type==='trace'&&runRevision===revision){
+      frames=message.frames;
+      if(message.truncated)notify('Записано 500 кроків. Програму зупинено. Для повного запуску прибери точки зупинки.');
     }
-    if(message.type==='error'){
-      const error=typeof message.message==='string'?message.message:'Не вдалося виконати програму.';
-      inputForm.hidden=true;session=false;tk.clear();tkIntro.hidden=false;
-      appendOutput(error+'\n');show('result');
-      setState(message.fatal===false?'ready':'error',error.slice(0,140));
+    if(type==='diagnostic'){
+      if(runRevision===revision)diagnostic=message;
+      else appendOutput(message.detail,'stderr');
+    }
+    if(type==='files'&&runRevision===revision)renderGenerated(message.files);
+    if(type==='done'){
+      session=!!message.interactive;inputForm.hidden=true;lastInput=answers;
+      if(frames.length){
+        show('result');playback.start(frames,seek);frames=[];
+      }else finish(message.ok);
     }
   }
   const runner=createRunner(receive,selectedPackages);
-  function run(){
-    if(state==='error'){runner.start();return;}
-    if(state!=='ready'||opening)return;
-    const main=project.files.find(file=>file.name===project.entry);
-    editor.blur();
-    clearOutput();tk.clear();tkIntro.hidden=false;session=false;inputForm.hidden=true;show('result');
-    setState('running','Виконуємо '+main.name+'…');
-    runner.send({type:'run',code:main.text,name:main.name,files:project.files.filter(file=>file!==main),
-      stdin:project.input?project.input.split('\n'):[]});
-  }
-  function stop(){
-    tk.clear();tkIntro.hidden=false;session=false;inputForm.hidden=true;
-    appendOutput('\nВиконання зупинено.\n');show('result');
-    runner.restart();
-  }
 
   async function loadDocument(create){
     if(opening||disposed)return;
-    opening=true;runButton.disabled=true;
+    opening=true;host.inert=true;updateControls();
     try{
       await autosave.flush();
-      const {next,title,stored}=await create();
+      const {next,title,stored,restore}=await create();
       if(disposed)return;
-      if(session||state==='running'||state==='input')stop();
-      project=next;record=stored;name.value=cleanProjectName(title);stdin.value=project.input;positions.clear();
-      const saved=stored&&resume?.position;
-      const first=project.files.some(file=>file.name===saved?.file)?saved.file:project.entry;
-      active=first;openFile(first,saved);renderPackages();clearOutput();show('code');
-      if(record)rememberWork?.(record,{position:getPosition()});
-      else autosave.change();
+      if(session||busy()||pending)stop();
+      clearOutput();positions.clear();points.clear();code.reset();
+      lastInput=undefined;project=next;record=stored;name.value=cleanProjectName(title);
+      stdin.value=project.input;prepared.open=false;syncInput();
+      checks.reset();syncTask();toggleTask(!!project.task);
+      const saved=stored&&!restore?resume?.position:undefined;
+      active=project.files.some(f=>f.name===saved?.file)?saved.file:project.entry;
+      openFile(active,saved??{});show('result');welcome.hidden=project.task===savingsExample.task;
+      if(state==='ready')status.textContent='Готово';
+      if(restore)manual=true;
+      if(record&&!restore)rememberWork?.(record,{position:getPosition()});else autosave.change();
     }catch(error){if(!disposed)notify(storageError(error));}
-    finally{opening=false;if(!disposed)runButton.disabled=['boot','running','input'].includes(state);}
-  }
-
-  function renderPackages(){
-    packageList.replaceChildren(...runtimePackages.map(key=>{
-      const [label,statement]=libraries[key];
-      return button(el('span',{},el('strong',{},label),el('code',{},statement)),()=>{
-        if(!isScript(active))openFile(project.entry);
-        show('code');
-        const cursor=editor.selectionStart, start=cursor>0?editor.value.lastIndexOf('\n',cursor-1)+1:0;
-        const indent=editor.value.slice(start).match(/^[ \t]*/)[0];
-        editor.setSelectionRange(start,start);
-        replaceSelection(indent+statement+'\n');
-      },{'aria-label':'Вставити '+statement});
-    }));
-    if(!runtimePackages.length)packageList.append(el('p',{className:'python-note'},'Стандартні модулі доступні через import. Додаткові бібліотеки можна підключити в налаштуваннях.'));
-    packageList.append(button('Налаштувати бібліотеки…',settingsDialog));
+    finally{opening=false;host.inert=false;if(!disposed)updateControls();}
   }
   function renderGuide(){
     const key=runtimePackages.join(',');
@@ -309,9 +425,9 @@ export function mount(root,{filesystem,notify,fileId,rememberWork,resume}){
     for(const file of additions){
       try{
         if(file.size>600000)throw new Error('Файл завеликий: '+file.name);
-        const text=(await file.text()).replace(/^\uFEFF/,'');
+        const text=(await file.text()).replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n');
         if(target!==project||disposed)return;
-        openFile(addProjectFile(project,file.name,text));autosave.change();show('code');
+        openFile(addProjectFile(project,file.name,text));edited();show('code');
       }catch(error){notify(error.message);}
     }
   }});
@@ -327,12 +443,13 @@ export function mount(root,{filesystem,notify,fileId,rememberWork,resume}){
           const next=checkFilename(input.value,project,previous);
           if(previous===project.entry&&!isScript(next))throw new Error('Головний файл має мати розширення .py.');
           const position=getPosition();
-          activeFile().name=next;
+          activeFile().name=next;code.rename(previous,next);
+          if(previous!==next){points.set(next,points.get(previous)??[]);points.delete(previous);}
           if(project.entry===previous)project.entry=next;
           positions.delete(previous);active=next;
           openFile(next,position);
         }else openFile(addProjectFile(project,input.value));
-        autosave.change();dialog.close();show('code');
+        edited();dialog.close();show('code');
       }catch(failure){error.textContent=failure.message;}
     }},el('h2',{},rename?'Перейменувати файл':'Новий файл'),input,error,
       el('div',{className:'python-dialog-actions'},button('Скасувати',()=>dialog.close()),el('button',{className:'primary',type:'submit'},'Готово')));
@@ -367,11 +484,17 @@ export function mount(root,{filesystem,notify,fileId,rememberWork,resume}){
       catch{notify('Не вдалося зберегти налаштування у браузері. Вибір діятиме до закриття редактора.');}
       selectedPackages=next;dialog.close();
       if(!changed&&!failedPackages.length&&state!=='error')return;
-      tk.clear();tkIntro.hidden=false;session=false;inputForm.hidden=true;
+      checks.cancel();settleTest('Зупинено');clearSession();
       runner.restart(selectedPackages);
     }},el('h2',{id:'python-settings-title'},'Налаштування Python'),
       el('p',{className:'python-note'},'Без вибраних бібліотек завантажується лише базовий Python зі стандартними модулями. Вибір зберігається в цьому браузері.'),
-      choices,
+      ...runtimePackages.map(key=>action('CodeXml','Вставити '+libraries[key][1],()=>{
+        dialog.close();
+        if(!isScript(active))openFile(project.entry);
+        const start=editor.selectionStart?editor.value.lastIndexOf('\n',editor.selectionStart-1)+1:0;
+        editor.setSelectionRange(start,start);
+        code.insert(editor.value.slice(start).match(/^[ \t]*/)[0]+libraries[key][1]+'\n');
+      })),choices,
       el('p',{className:'python-note'},'Зміна бібліотек перезапустить Python і зупинить поточну програму. Код залишиться в редакторі.'),
       el('div',{className:'python-dialog-actions'},button('Скасувати',()=>dialog.close()),el('button',{className:'primary',type:'submit'},'Застосувати')));
     dialog=el('dialog',{className:'python-dialog python-settings','aria-labelledby':'python-settings-title'},form);
@@ -379,49 +502,140 @@ export function mount(root,{filesystem,notify,fileId,rememberWork,resume}){
     host.append(dialog);dialog.showModal();
   }
 
-  const mainFile=button('Зробити головним',()=>{project.entry=active;renderFiles();autosave.change();});
-  const removeFile=button('Видалити файл',()=>{
+  const mainFile=action('Pin','Зробити головним',()=>{project.entry=active;edited();renderFiles();});
+  const removeFile=action('Trash2','Видалити файл',()=>{
     if(active===project.entry||!confirm('Видалити «'+active+'» з проєкту?'))return;
-    project.files=project.files.filter(file=>file.name!==active);positions.delete(active);active=project.entry;
-    openFile(active);autosave.change();
+    const previous=active;
+    project.files=project.files.filter(f=>f.name!==previous);
+    openFile(project.entry);points.delete(previous);positions.delete(previous);code.forget(previous);edited();
   });
-  const exportPy=button('Завантажити .py',()=>download(scriptBlob(activeFile().text),active));
-  const fileMenu=el('details',{className:'python-menu'},el('summary',{'aria-label':'Файл'},'Файл'),
-    el('div',{className:'python-menu-body'},
-      button('Новий проєкт',()=>loadDocument(()=>({next:blankProject(),title:'Моя програма'}))),
-      button('Відкрити проєкт або .py',()=>projectInput.click()),
-      button('Новий файл',()=>fileDialog(false)),button('Додати файли…',()=>fileInput.click()),
-      button('Перейменувати файл',()=>fileDialog(true)),mainFile,removeFile,exportPy,
-      button('Завантажити проєкт',()=>{try{download(projectBlob(project),cleanProjectName(name.value)+projectExtension);}catch(error){notify(error.message);}}),
-      button('Налаштування',settingsDialog),
-      el('details',{className:'python-library-menu'},el('summary',{},'Бібліотеки'),packageList)));
-  fileMenu.addEventListener('click',event=>{if(event.target.closest('button'))fileMenu.open=false;});
-  const saveButton=icon('✓','Зберегти',()=>{
-    if(!record&&!autosave.dirty())autosave.change();
-    autosave.flush().catch(error=>notify(storageError(error)));
-  },{className:'python-save'});
-  const runButton=button('▶ Запустити',run,{className:'primary',disabled:true});
-  const stopButton=icon('■','Зупинити',stop,{className:'python-stop',disabled:true});
-  const top=el('header',{className:'python-top'},el('a',{href:'#catalog',className:'button','aria-label':'До каталогу'},'←'),
-    name,saveButton,fileMenu,guideFor(fileId),projectInput,fileInput);
-  const execution=el('div',{className:'python-execution'},runButton,stopButton,status);
-  const code=el('section',{className:'python-code','aria-label':'Редактор коду'},files,
-    el('div',{className:'python-code-area'},gutter,el('div',{className:'python-code-surface'},ink,editor)),keyboard);
-  host.append(top,execution,el('div',{className:'python-main'},code,el('div',{className:'python-side'},result,tkPane,guidePane)),nav);
-  root.append(host);document.body.classList.add('python-focus-mode');
-  function viewport(){host.style.setProperty('--python-height',(window.visualViewport?.height||innerHeight)+'px');}
-  viewport();
-  window.addEventListener('resize',viewport);
-  window.visualViewport?.addEventListener('resize',viewport);
-  host.addEventListener('keydown',event=>{
-    if(!(event.ctrlKey||event.metaKey))return;
-    if(event.key==='Enter'){event.preventDefault();run();}
-    if(event.key.toLowerCase()==='s'){event.preventDefault();saveButton.click();}
+  const exportPy=action('FileDown','Завантажити .py',()=>download(scriptBlob(activeFile().text),active));
+  const share=action('Share2','Поділитися .py',()=>shareScript(host,activeFile()),
+    {hidden:location.protocol!=='https:'||!location.hostname.endsWith('.github.io')});
+  const saveButton=action('CircleCheck','Автозбереження',save,{className:'python-save','aria-label':'Зберегти'});
+  const runButton=action('Play','Запустити',()=>run(),{className:'py-run'});
+  const stopButton=compact('Square','Зупинити',stop,{className:'py-stop'});
+  const stepButton=action('StepForward','Крок',()=>run('step'),{className:'py-step',title:'Покроковий перегляд · F6'});
+  const undo=compact('Undo2','Скасувати дію',code.undo,{className:'py-wide'});
+  const redo=compact('Redo2','Повторити дію',code.redo,{className:'py-wide'});
+  const offline=action('HardDrive','Підготовка',()=>modal(host,'Робота без мережі',el('p',{},
+    !offlineReady?'Дочекайся завантаження Python.':reloadReady?
+      'Базовий Python збережено в браузері. Можна навіть перезавантажити сторінку без мережі.':
+      'Можна запускати й зупиняти програми без мережі. Залиш цю вкладку відкритою.'),
+    el('p',{},'Для додаткових бібліотек може знадобитися підключення до сервера.')),{className:'py-offline'});
+  function menu(key,mark,label,...items){
+    const node=el('details',{className:'python-menu '+key},el('summary',{'aria-label':label,title:label},icon(mark),el('span',{},label)),
+      block('python-menu-body',...items));
+    node.addEventListener('click',event=>{
+      if(event.target.closest('button,a')&&!event.target.closest('[data-keep]'))node.open=false;
+    });
+    return node;
+  }
+  const fileMenu=menu('py-file','Folder','Файл',
+    action('FilePlus','Новий проєкт',()=>loadDocument(()=>({next:blankProject(),title:'Моя програма'}))),
+    action('FolderOpen','Відкрити проєкт або .py',()=>projectInput.click()),
+    action('Save','Зберегти в «Мої файли»',save),
+    action('History','Історія версій',history),el('hr'),exportPy,share,
+    action('Download','Завантажити проєкт',()=>{
+      try{download(projectBlob(project),cleanProjectName(name.value)+projectExtension);}
+      catch(error){notify(error.message);}
+    }),el('hr'),action('FilePlus','Новий файл',()=>fileDialog(false)),action('FileInput','Додати файли…',()=>fileInput.click()),
+    action('FilePenLine','Перейменувати файл',()=>fileDialog(true)),mainFile,removeFile);
+  let size=prefs.get('size',0);
+  const sizeLabel=el('span',{});
+  function changeSize(delta){
+    size=Math.max(-2,Math.min(8,(Number(size)||0)+delta));
+    host.style.setProperty('--py-size','calc(var(--py-base) + '+size+'px)');
+    sizeLabel.textContent='Код '+parseInt(getComputedStyle(editor).fontSize)+' px';
+    if(delta)prefs.set('size',size);
+  }
+  const theme=action('Moon','Темна тема',()=>{
+    host.dataset.theme=host.dataset.theme==='dark'?'light':'dark';
+    prefs.set('theme',host.dataset.theme);syncTheme();
   });
+  function syncTheme(){
+    const dark=host.dataset.theme==='dark',text=dark?'Світла тема':'Темна тема';
+    theme.firstChild.replaceWith(icon(dark?'Sun':'Moon'));
+    theme.lastChild.textContent=theme.title=text;theme.setAttribute('aria-label',text);
+  }
+  async function full(){
+    try{
+      if(document.fullscreenElement){await document.exitFullscreen();return;}
+      if(host.requestFullscreen){await host.requestFullscreen();return;}
+    }catch{/* Keep a code-only mode on browsers without the full-screen API. */}
+    host.classList.toggle('py-focus');
+  }
+  const more=menu('py-more','Ellipsis','Більше',
+    action('Search','Знайти й замінити',code.find),
+    action('Undo2','Скасувати дію',code.undo,{className:'py-narrow'}),
+    action('Redo2','Повторити дію',code.redo,{className:'py-narrow'}),
+    action('CirclePlay','Приклад «Скарбничка»',example),
+    action('NotebookPen','Редагувати умову',checks.editTask),
+    action('Bug','Як працюють кроки',()=>modal(host,'Покроковий перегляд',
+      el('p',{},'«Крок» запускає програму й записує до 500 виконаних рядків. Після введення даних можна переглянути вивід і зміни змінних після кожного рядка.'),
+      el('p',{},'Торкнися номера рядка, щоб поставити або прибрати точку зупинки. «Запустити» покаже запис на першій точці, а кнопка переходу — на наступній.'),
+      el('p',{},'F6 — наступний крок. Ctrl+Enter або F5 — запуск. Ctrl+S — зберегти. Ctrl+F — пошук.'))),
+    el('hr'),block('py-row py-font',sizeLabel,compact('ZoomOut','Зменшити шрифт',()=>changeSize(-1),{'data-keep':true}),
+      compact('ZoomIn','Збільшити шрифт',()=>changeSize(1),{'data-keep':true})),
+    theme,action('Maximize','На весь екран',full),action('PanelRight','Показати або сховати панель',()=>host.classList.toggle('py-focus')),
+    action('Settings2','Налаштування Python',settingsDialog));
+  function closeMenus(event){
+    for(const node of [fileMenu,more])if(node.open&&!node.contains(event?.target))node.open=false;
+  }
+  const top=el('header',{className:'py-top'},
+    el('a',{href:'#catalog',className:'py-back',title:'До каталогу','aria-label':'До каталогу'},icon('ArrowLeft')),
+    fileMenu,name,saveButton,undo,redo,runButton,stepButton,stopButton,more,projectInput,fileInput);
+  const left=block('py-left',block('py-files',files,compact('Plus','Додати файл',()=>fileDialog(false)),guideFor(fileId),task),
+    taskBox,code.element,playback.bar);
+  const side=block('python-side',tabs,...Object.values(panes));
+  const divider=el('div',{className:'py-handle',role:'separator',tabindex:0,'aria-label':'Розмір панелі результатів',
+    'aria-valuemin':25,'aria-valuemax':72});
+  const main=block('python-main',left,divider,side);
+  const bottom=block('py-row py-status',version,offline,cursor,status);
+  host.append(top,main,bottom);root.append(host);document.body.classList.add('python-focus-mode');
 
+  function panelSize(value,save=false){
+    const key=phone()?'height':'width';
+    const percent=Math.max(25,Math.min(72,Math.round(value)));
+    main.style.setProperty('--py-split',percent+'%');
+    divider.setAttribute('aria-valuenow',percent);
+    divider.setAttribute('aria-orientation',phone()?'horizontal':'vertical');
+    if(save)prefs.set(key,percent);
+  }
+  divider.onpointerdown=e=>{divider.setPointerCapture(e.pointerId);};
+  divider.onpointermove=e=>{
+    if(!divider.hasPointerCapture(e.pointerId))return;
+    const rect=main.getBoundingClientRect();
+    collapse(false);
+    panelSize(100*(phone()?(rect.bottom-e.clientY)/rect.height:(rect.right-e.clientX)/rect.width));
+  };
+  divider.onlostpointercapture=()=>panelSize(divider.getAttribute('aria-valuenow'),true);
+  divider.onkeydown=e=>{
+    const delta={ArrowLeft:5,ArrowUp:5,ArrowRight:-5,ArrowDown:-5}[e.key];
+    if(delta){e.preventDefault();collapse(false);panelSize(+divider.getAttribute('aria-valuenow')+delta,true);}
+  };
+  function viewport(){
+    const height=window.visualViewport?.height||innerHeight;
+    host.classList.toggle('py-tiny',height<265);
+    host.style.setProperty('--python-height',height+'px');
+    host.classList.toggle('py-short',height<480);
+    panelSize(phone()?prefs.get('height',42):prefs.get('width',40));
+    collapse(phone()&&host.classList.contains('py-collapsed'));
+    changeSize(0);
+  }
+  document.addEventListener('pointerdown',closeMenus);
+  window.addEventListener('resize',viewport);window.visualViewport?.addEventListener('resize',viewport);
+  host.addEventListener('keydown',event=>{
+    if(event.isComposing||event.target.closest('dialog'))return;
+    const command=event.ctrlKey||event.metaKey;
+    if(event.key==='Escape'){closeMenus();host.classList.remove('py-focus');return;}
+    if(event.key==='F5'||(command&&event.key==='Enter')){event.preventDefault();run();}
+    if(event.key==='F6'){event.preventDefault();run('step');}
+    if(command&&event.code==='KeyS'){event.preventDefault();save();}
+  });
   const beforeUnload=event=>{if(autosave.dirty()){event.preventDefault();event.returnValue='';}};
   window.addEventListener('beforeunload',beforeUnload);
-  openFile(active);renderPackages();renderGuide();show('code');runner.start();
+  viewport();syncTheme();toggleTask(false);show('result');openFile(active,{});renderGuide();runner.start();
   if(fileId)loading=loadDocument(async()=>{
     const file=await filesystem.getFile(fileId);
     if(!file)throw new Error('Файл уже видалено.');
@@ -439,7 +653,8 @@ export function mount(root,{filesystem,notify,fileId,rememberWork,resume}){
     },
     dispose(){
       disposed=true;runner.dispose(!session&&['ready','boot'].includes(state));autosave.dispose();dialog?.close();
-      cancelAnimationFrame(renderFrame);cancelAnimationFrame(outputFrame);
+      checks.dispose();settleTest();code.dispose();cancelAnimationFrame(outputFrame);
+      document.removeEventListener('pointerdown',closeMenus);
       window.removeEventListener('beforeunload',beforeUnload);
       window.removeEventListener('resize',viewport);window.visualViewport?.removeEventListener('resize',viewport);
       document.body.classList.remove('python-focus-mode');

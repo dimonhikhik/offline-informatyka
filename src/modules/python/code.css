@@ -1,0 +1,122 @@
+/* Native textarea owns all selection and text input. The overlay shares its
+   exact line height, tab stops, padding and glyph widths. */
+.py-lab .pyc-widget{
+ --pyc-font:Consolas,'Liberation Mono','Courier New',monospace;
+ --pyc-top:14px;--pyc-pad:8px;--pyc-row:28px;
+ position:relative;display:flex;flex-direction:column;min-height:0;min-width:0;flex:1 1 0;
+ background:var(--py-bg);color:var(--py-ink);container:pyc-size / inline-size
+}
+.py-lab .pyc-board{flex:1 1 0;display:flex;min-height:0;min-width:0;position:relative;overflow:hidden;isolation:isolate}
+.py-lab .pyc-surface{position:relative;flex:1;min-width:0;overflow:hidden}
+.py-lab .pyc-widget .pyc-measure,.py-lab .pyc-widget .pyc-gutter,
+.py-lab .pyc-surface :is(.python-source,.python-highlight){
+ font:400 var(--py-size,16px)/var(--pyc-row) var(--pyc-font);letter-spacing:0;tab-size:4;
+ word-spacing:normal;white-space:pre;font-variant-ligatures:none;overflow-wrap:normal;
+ text-align:left;text-indent:0;-webkit-text-size-adjust:100%;text-size-adjust:100%
+}
+.py-lab .pyc-widget .pyc-measure{position:absolute;visibility:hidden;pointer-events:none;inset:auto auto 0 0}
+.py-lab .pyc-surface :is(.python-source,.python-highlight){
+ display:block;position:absolute;top:0;left:0;margin:0;border:0;border-radius:0;box-shadow:none;
+ padding:var(--pyc-top) var(--pyc-pad);min-height:0;min-width:0;box-sizing:border-box;background:none
+}
+.py-lab .pyc-surface .python-highlight{
+ pointer-events:none;user-select:none;z-index:0;color:var(--py-ink);max-width:none;width:max-content;
+ height:auto;overflow:visible;transform-origin:left top
+}
+.py-lab .pyc-surface textarea.python-source{
+ width:100%;height:100%;resize:none;overflow:auto;outline:0;overscroll-behavior:contain;
+ caret-color:var(--py-ink);color:transparent;-webkit-text-fill-color:transparent;background:transparent;
+ scrollbar-width:thin;z-index:1
+}
+.py-lab .pyc-surface textarea.python-source:focus-visible{outline:0;box-shadow:inset 0 -2px var(--py-brand)}
+.py-lab .pyc-surface textarea.python-source::selection{color:transparent;background:color-mix(in srgb,var(--py-brand) 24%,transparent)}
+.py-lab .pyc-keyword{color:var(--py-purple)}
+.py-lab .pyc-builtin{color:var(--py-brand)}
+.py-lab .pyc-number{color:var(--py-orange)}
+.py-lab .pyc-comment{color:var(--py-muted)}
+.py-lab .pyc-string{color:var(--py-good)}
+.py-lab .pyc-guide{display:inline-block;vertical-align:top;background:repeating-linear-gradient(to right,var(--py-line) 0 1px,transparent 1px 4ch)}
+.py-lab .pyc-pair{color:var(--py-brand);background:var(--py-tint);box-shadow:inset 0 -2px var(--py-brand);border-radius:2px}
+.py-lab .pyc-gutter{
+ flex:none;width:calc(var(--pyc-digits,2) * 1ch + 24px);position:relative;overflow:hidden;
+ user-select:none;touch-action:manipulation
+}
+.py-lab .pyc-gutter .pyc-number{
+ position:absolute;inset-inline:0;display:block;width:100%;min-width:0;height:var(--pyc-row);min-height:0;
+ margin:0;padding:0 6px 0 0;border:0;border-radius:0;box-shadow:none;text-align:right;
+ background:none;color:var(--py-muted);font:inherit;font-size:.84em;font-variant-numeric:tabular-nums;opacity:1
+}
+.py-lab .pyc-gutter .pyc-number[data-mark=step]{color:var(--py-brand)}
+.py-lab .pyc-gutter .pyc-number[data-mark=error]{color:var(--py-danger)}
+.py-lab .pyc-gutter .pyc-number[data-mark=step]::before{
+ content:'';display:block;position:absolute;top:calc(50% - 5px);left:6px;
+ border:5px solid transparent;border-left:7px solid currentColor
+}
+.py-lab .pyc-gutter .pyc-number[aria-pressed=true]{background:none;color:var(--py-danger)}
+.py-lab .pyc-gutter .pyc-number[aria-pressed=true]::before{
+ content:'';display:block;position:absolute;top:calc(50% - 4.5px);left:6px;
+ width:9px;height:9px;background:var(--py-danger);border:0;border-radius:50%
+}
+@media(hover:hover){
+ .py-lab .pyc-gutter .pyc-number:not(:disabled):hover{background:var(--py-panel);color:var(--py-danger)}
+ .py-lab .pyc-gutter .pyc-number:not(:disabled):hover[aria-pressed=false]::before{
+  content:'';display:block;position:absolute;top:calc(50% - 5px);left:5px;width:8px;height:8px;
+  border:1px solid currentColor;border-radius:50%
+ }
+}
+.py-lab .pyc-marker{
+ pointer-events:none;position:absolute;inset-inline:0;height:var(--pyc-row);
+ background:var(--py-tint);border-left:3px solid var(--py-brand)
+}
+.py-lab .pyc-marker[data-kind=error]{background:var(--py-error);border-color:var(--py-danger)}
+.py-lab .pyc-popup{
+ position:absolute;z-index:3;display:flex;flex-direction:column;width:min(275px,100%);
+ max-height:186px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;
+ background:var(--py-bg);border:1px solid var(--py-line);border-radius:9px;box-shadow:0 6px 17px #12274424
+}
+.py-lab .pyc-popup.pyc-tip{
+ pointer-events:none;width:max-content;max-width:100%;padding:5px 8px;
+ font:13px/1.4 var(--pyc-font);overflow-wrap:anywhere;overflow:hidden;color:var(--py-brand)
+}
+.py-lab .pyc-popup button{
+ justify-content:space-between;background:none;gap:8px;min-height:32px;padding:5px 9px;border-radius:0;
+ color:var(--py-ink);font:14px/1.3 var(--pyc-font);flex:none
+}
+.py-lab .pyc-popup button>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.py-lab .pyc-popup button>small{color:var(--py-muted);font:12px/1.4 system-ui,sans-serif}
+.py-lab .pyc-popup button:is(:hover,.active){color:var(--py-brand);background:var(--py-tint)}
+.py-lab .pyc-finder{flex:none;padding:4px 6px;background:var(--py-panel);border-bottom:1px solid var(--py-line)}
+.py-lab .pyc-find-row{display:flex;gap:4px;align-items:center;min-width:0}
+.py-lab .pyc-find-row + .pyc-find-row{margin-top:4px}
+.py-lab .pyc-find-row input{width:0;flex:1;min-width:0;min-height:34px;margin:0;padding:4px 7px;font-size:14px;background:var(--py-bg)}
+.py-lab .pyc-find-row output{color:var(--py-muted);font-size:12px}
+.py-lab .pyc-find-row button{min-width:31px;min-height:34px;padding:5px}
+.py-lab .pyc-find-row button[aria-expanded=true]{color:var(--py-brand);background:var(--py-tint)}
+.py-lab .pyc-widget .python-keys{display:none}
+@media(pointer:coarse),(max-width:760px){
+ .py-lab .pyc-widget{--pyc-top:8px;--pyc-pad:4px}
+ .py-lab .pyc-widget .pyc-measure,.py-lab .pyc-widget .pyc-gutter,
+ .py-lab .pyc-surface :is(.python-source,.python-highlight){font-size:max(16px,var(--py-size,16px))}
+ .py-lab .pyc-gutter{width:calc(var(--pyc-digits,2) * 1ch + 18px)}
+ .py-lab .pyc-gutter .pyc-number{padding-right:3px}
+ .py-lab .pyc-widget.pyc-focused .python-keys{
+  display:flex;align-items:center;flex:none;min-width:0;padding:2px 3px;gap:2px;
+  background:var(--py-panel);border-top:1px solid var(--py-line);overflow:hidden
+ }
+ .py-lab .pyc-keyset{display:flex;gap:2px;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none}
+ .py-lab .python-keys button{
+  flex:1 0 auto;min-width:41px;min-height:40px;padding:3px 6px;font:500 16px var(--pyc-font);
+  background:var(--py-bg);text-align:center;touch-action:manipulation
+ }
+ .py-lab .python-keys>button{flex:none;background:var(--py-tint);color:var(--py-brand)}
+ .py-lab .pyc-find-row input{font-size:16px}
+ .py-lab .pyc-popup button{min-height:37px}
+}
+@media(max-height:450px) and (orientation:landscape){
+ .py-lab .python-keys button{min-height:33px}
+ .py-lab .pyc-finder{padding-block:1px}
+}
+@media(forced-colors:active){
+ .py-lab .pyc-surface .python-highlight{display:none}
+ .py-lab .pyc-surface textarea.python-source{color:CanvasText;-webkit-text-fill-color:CanvasText}
+}

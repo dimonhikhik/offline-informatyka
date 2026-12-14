@@ -27,7 +27,10 @@ function zipped(path,tag){
 
 export async function serveStatic(req,res,path,info,type,pyodide){
   const tag='W/"'+info.size+'-'+info.mtimeMs+'-'+info.ctimeMs+'"';
-  const compressible=!pyodide&&info.size>=512&&info.size<=1024*1024&&/^(text\/|image\/svg|application\/json)/.test(type);
+  // The interpreter's large WebAssembly and JS files benefit from gzip. The
+  // standard library and optional wheels are already ZIP archives.
+  const compressible=info.size>=512&&info.size<=(pyodide?10:1)*1024*1024
+    &&/^(text\/|image\/svg|application\/(json|wasm))/.test(type);
   const headers={
     'Content-Type':type,'Cache-Control':pyodide?'public, max-age=31536000, immutable':'no-cache',
     'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',ETag:tag,

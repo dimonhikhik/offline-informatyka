@@ -8,7 +8,7 @@ const records = [
   ['powerpoint','PowerPoint','Перетворюй свої ідеї на виразні презентації.',2,'P','#f49c7b',['PPTX']],
   ['access','Access','Створюй таблиці, зв’язки та запити до баз даних.',2,'A','#ee879c',['SQLite']],
   ['scratch','Scratch','Програмуй блоками, оживляй персонажів та ігри.',3,'S','#f2bc70',['SB3']],
-  ['python','Python','Код, бібліотеки, запуск програм і вікна Tkinter.',3,'Py','#86bde8',['PY','PYTHON.JSON']],
+  ['python','Python','Пиши код, переглядай кроки, перевіряй тести та створюй вікна Tkinter.',3,'Py','#86bde8',['PY','PYTHON.JSON']],
   ['vector','Векторний редактор','Малюй фігури, працюй із кольорами та контурами.',4,'◇','#b69aef',['SVG','PNG']],
   ['raster','Растровий редактор','Малювання пензлем, виділення та шари.',4,'▦','#ec9caa',['PNG','JPEG','GIF','BMP','TIFF']],
   ['animation','Редактор анімацій','Кадр за кадром перетворюй малюнки на історії.',5,'▷','#ed96c7',['GIF']],
@@ -43,8 +43,8 @@ Object.assign(modules.find(module=>module.id==='raster'),{
 });
 Object.assign(modules.find(module=>module.id==='python'),{
   status:'Доступно',entry:()=>import('../../modules/python/index.js'),supportedFormats:['PY','PYTHON.JSON'],
-  dependencies:['Pyodide 0.29.2 (MPL-2.0)'],
-  offlineResources:['src/modules/python/index.js','src/modules/python/worker.js','src/modules/python/runner.js','src/modules/python/libraries.js','src/modules/python/project.js','src/modules/python/guide.js','src/modules/python/tkinter.py','src/modules/python/tk-view.js','src/styles/python.css','src/styles/python-tk.css','src/vendor/pyodide/'],
+  dependencies:['Pyodide 0.29.2 (MPL-2.0)','Lucide (ISC)'],
+  offlineResources:['src/modules/python/index.js','src/modules/python/worker.js','src/modules/python/runner.js','src/modules/python/libraries.js','src/modules/python/project.js','src/modules/python/guide.js','src/modules/python/tkinter.py','src/modules/python/tk-view.js','src/modules/python/code.js','src/modules/python/checks.js','src/modules/python/studio.js','src/modules/python/icons.js','src/modules/python/playback.js','src/modules/python/offline.js','src/modules/python/code.css','src/modules/python/checks.css','src/modules/python/studio.css','src/styles/python-tk.css','src/vendor/pyodide/'],
 });
 Object.assign(modules.find(module=>module.id==='word'),{
   status:'Частково доступно',entry:()=>import('../../modules/word/index.js'),supportedFormats:['DOCX','TXT','WORD.JSON'],

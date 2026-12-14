@@ -6,10 +6,11 @@
   let running = false, dispatching = false, inputReply, tkReply, stdin = [], tkEvents = [];
   let waitedForInput = false;
   let interactive = false, interactiveInput = false, workspaceId = 0;
-  let outputLeft = maxOutput, outputLimited = false, outputTimer;
+  let outputLeft = maxOutput, outputLimited = false, outputTimer, outputOffset = 0;
   let pendingView, viewTimer;
   const output = [];
-  const decoders = new Map([['stdout',new TextDecoder()],['stderr',new TextDecoder()]]);
+  const decoders = new Map(['stdout','stderr','input'].map(key=>[key,new TextDecoder()]));
+  const encoder = new TextEncoder();
 
   function cleanError(error) {
     return String(error?.message || error).trim().slice(0,10000);
@@ -21,6 +22,7 @@
     output.length = 0;
   }
   function addOutput(stream,text) {
+    outputOffset += text.length;
     const last = output.at(-1);
     if (last?.stream === stream) last.text += text;
     else if (text) output.push({type:'output',stream,text});
@@ -36,7 +38,8 @@
     if (allowed < bytes.byteLength && !outputLimited) {
       outputLimited = true;
       flushOutput();
-      send({type:'output',stream:'stderr',text:'\n[Вивід скорочено.]\n'});
+      addOutput('stderr','\n[Вивід скорочено.]\n');
+      flushOutput();
     }
     return bytes.byteLength;
   }
@@ -133,6 +136,31 @@
     return typeof name === 'string' && name.length >= 4 && name.length <= 128
       && !/[\\/\u0000-\u001f\u007f]/.test(name) && /\.(py|txt|csv|json)$/i.test(name);
   }
+  // Only offer changed, direct text files compatible with the project format.
+  // Do not follow a replaced working directory, links or generated subdirectories.
+  function results(directory, sources) {
+    const fs = pyodide.FS, files = [];
+    const decoder = new TextDecoder('utf-8',{fatal:true});
+    let remaining = 400000;
+    try {
+      if (!fs.isDir(fs.lstat(directory).mode)) return files;
+      for (const name of fs.readdir(directory)) {
+        if (files.length >= 16) break;
+        if (!/^[\p{L}\p{N}_][\p{L}\p{N}_. -]{0,74}\.(?:py|txt|csv|json)$/iu.test(name)) continue;
+        const path = directory+'/'+name;
+        try {
+          const info = fs.lstat(path);
+          if (!fs.isFile(info.mode) || info.size > 600000) continue;
+          const text = decoder.decode(fs.readFile(path));
+          if (text === sources.get(name) || text.includes('\0') || text.length > Math.min(160000,remaining)) continue;
+          remaining -= text.length;
+          files.push({name,text});
+        } catch { /* Non-UTF-8 or inaccessible output. */ }
+      }
+    } catch { /* The program may have removed its working directory. */ }
+    return files;
+  }
+
   async function run(message) {
     if (running || dispatching) {
       send({type:'error',fatal:false,message:'Дочекайся завершення поточної дії.'});
@@ -143,8 +171,11 @@
     tkEvents = [];
     interactive = false;
     outputLeft = maxOutput;
+    outputOffset = 0;
     outputLimited = false;
-    let ok = false;
+    const debug = message.debug === true, testing = message.testing === true;
+    const name = validFileName(message.name) && /\.py$/i.test(message.name) ? message.name : 'main.py';
+    let ok = false, report, directory, sources;
     try {
       const {code} = message;
       if (typeof code !== 'string' || code.length > maxSource) {
@@ -153,40 +184,39 @@
       if (Array.isArray(message.stdin)) {
         stdin = message.stdin.slice(0,400).filter(value => typeof value === 'string').map(value => value.slice(0,8192));
       }
-      const name = validFileName(message.name) && /\.py$/i.test(message.name) ? message.name : 'main.py';
-      const seen = new Set([name]);
+      sources = new Map([[name,code]]);
       let size = code.length;
       const files = Array.isArray(message.files) ? message.files : [];
       if (files.length > maxFiles) throw new Error('Забагато файлів у проєкті.');
       for (const aux of files) {
-        if (!validFileName(aux?.name) || seen.has(aux.name) || typeof aux.text !== 'string'
+        if (!validFileName(aux?.name) || sources.has(aux.name) || typeof aux.text !== 'string'
           || aux.text.length > maxSource || (size += aux.text.length) > 4 * maxSource) {
           throw new Error('Перевір назви та обсяг доданих файлів Python.');
         }
-        seen.add(aux.name);
+        sources.set(aux.name,aux.text);
       }
-      const directory = '/tmp/classroom-project-'+(++workspaceId);
+      directory = '/tmp/classroom-project-'+(++workspaceId);
       pyodide.FS.mkdirTree(directory);
-      const file = directory+'/'+name;
-      pyodide.FS.writeFile(file,code);
-      for (const aux of files) pyodide.FS.writeFile(directory+'/'+aux.name,aux.text);
-      const globals = prepare(directory,name);
+      for (const [key,text] of sources) pyodide.FS.writeFile(directory+'/'+key,text);
+      const globals = prepare(directory,name,code,debug,testing);
       try {
-        const result = await pyodide.runPythonAsync(code,{globals,filename:file});
-        result?.destroy?.();
+        report = parse(await pyodide.runPythonAsync('await _execute(_code, _path, _debug)',{globals}));
       } finally {
         globals.destroy();
       }
-      ok = true;
+      ok = !report.diagnostic;
     } catch (error) {
-      finishOutput();
-      send({type:'output',stream:'stderr',text:cleanError(error)+'\n'});
-      try { resetTk?.(); } catch { /* Restore the editor even after a runtime error. */ }
+      const detail = cleanError(error);
+      report = {diagnostic:{name:'RuntimeError',message:detail.split('\n').at(-1),file:name,line:0,column:0,detail}};
     } finally {
+      if (!ok) { try { resetTk?.(); } catch { /* The student can restart the program. */ } }
       running = false;
       tkReply = inputReply = undefined;
       finishOutput();
       flushTk();
+      if (debug) send({type:'trace',frames:report?.frames??[],truncated:!!report?.truncated});
+      if (report?.diagnostic) send({type:'diagnostic',...report.diagnostic});
+      if(!testing)send({type:'files',files:directory ? results(directory,sources) : []});
       send({type:'done',ok,interactive});
       void processTk();
     }
@@ -202,18 +232,47 @@
     }
   }
 
+  // The opaque iframe cannot access the parent origin's CacheStorage or Blob URLs.
+  // Create both script URLs here, and supply the bundled loader's data requests
+  // from the tab's immutable Blobs only during bootstrap, before any user code.
+  async function loadRuntime(indexURL, runtime) {
+    const script = name => URL.createObjectURL(runtime[name].slice(0,undefined,'text/javascript'));
+    const moduleURL = script('pyodide.mjs'), asmURL = script('pyodide.asm.js');
+    const fetchFile = self.fetch;
+    try {
+      const {loadPyodide} = await import(moduleURL);
+      importScripts(asmURL);
+      self.fetch = async (url,options) => {
+        const href = String(url);
+        if (href === indexURL+'pyodide.asm.wasm') {
+          return new Response(runtime['pyodide.asm.wasm'],{headers:{'Content-Type':'application/wasm'}});
+        }
+        if (href === indexURL+'python_stdlib.zip') return new Response(runtime['python_stdlib.zip']);
+        return fetchFile.call(self,url,options);
+      };
+      const lockFileContents = JSON.parse(await runtime['classroom-lock.json'].text());
+      return await loadPyodide({indexURL,lockFileContents,packageBaseUrl:indexURL});
+    } finally {
+      self.fetch = fetchFile;
+      URL.revokeObjectURL(moduleURL);
+      URL.revokeObjectURL(asmURL);
+    }
+  }
+
   async function initialize(assets, port) {
     send = port.postMessage.bind(port);
     try {
       const {indexURL,tkSource,packages} = assets || {};
-      const {loadPyodide} = await import(new URL('pyodide.mjs',indexURL).href);
-      pyodide = await loadPyodide({indexURL,lockFileURL:new URL('classroom-lock.json',indexURL).href,packageBaseUrl:indexURL});
+      pyodide = await loadRuntime(indexURL,assets.runtime);
       pyodide.setStdout({write:bytes=>write('stdout',bytes)});
       pyodide.setStderr({write:bytes=>write('stderr',bytes)});
       pyodide.setStdin({stdin:()=>stdin.shift()});
       const bridge = {publish:publishTk,nextEvent:nextTkEvent,wake:wakeTk};
       pyodide.registerJsModule('_school_tk',bridge);
-      pyodide.registerJsModule('_school_runtime',{ask:nextInput,read:()=>stdin.shift()});
+      pyodide.registerJsModule('_school_runtime',{
+        ask:nextInput,read:()=>stdin.shift(),offset:()=>outputOffset,
+        echo:(prompt,value)=>write('input',encoder.encode(prompt+value+'\n'))
+      });
       pyodide.FS.mkdirTree('/classroom-support');
       pyodide.FS.writeFile('/classroom-support/tkinter.py',tkSource);
       const globals = pyodide.runPython('{}');
@@ -223,30 +282,36 @@ import builtins as _builtins
 import os as _os
 import sys as _sys
 import shutil as _shutil
+import ast as _ast
+import json as _json
+import traceback as _traceback
+from itertools import islice as _islice
 from pyodide.ffi import can_run_sync as _can_run_sync, run_sync as _run_sync
-from _school_runtime import ask as _ask, read as _read
+from _school_runtime import ask as _ask, read as _read, echo as _echo, offset as _offset
 
 _sys.path.insert(0, "/classroom-support")
 import tkinter as _tk
 _paths = tuple(_sys.path)
 _stdin, _stdout, _stderr = _sys.stdin, _sys.stdout, _sys.stderr
 _previous_directory = None
+_testing = False
 
 def _input(prompt=""):
     prompt = str(prompt)
     value = _read()
-    if value is not None:
-        if prompt:
-            print(prompt, end="", flush=True)
-        return value
-    if _can_run_sync():
+    if not _testing:
+        _stdout.flush()
+    if value is None and not _testing and _can_run_sync():
         value = _run_sync(_ask(prompt))
-        if value is not None:
-            return value
-    raise EOFError("Додай рядки в “Рядки для input()” на панелі “Вивід”.")
+    if value is None:
+        raise EOFError("Бракує даних для input(). Додай по одному рядку на кожен запит.")
+    if not _testing:
+        _echo(prompt, value)
+    return value
 
-def _prepare(directory, name):
-    global _previous_directory
+def _prepare(directory, name, code, debug, testing):
+    global _previous_directory, _testing
+    _testing = testing
     _sys.stdin, _sys.stdout, _sys.stderr = _stdin, _stdout, _stderr
     _tk._reset()
     if _previous_directory:
@@ -261,7 +326,116 @@ def _prepare(directory, name):
     _sys.path = [directory, *_paths]
     _sys.argv = [name]
     _builtins.input = _input
-    return {"__name__": "__main__", "__file__": directory + "/" + name}
+    return {"_execute": _execute, "_path": directory + "/" + name, "_code": code, "_debug": debug}
+
+def _diagnostic(error, path):
+    prefix = _os.path.dirname(path) + "/"
+    summary = _traceback.TracebackException.from_exception(error, limit=-80)
+    if summary.stack and summary.stack[0].name == "_execute":
+        del summary.stack[0]
+    file, line, column = path, 0, 0
+    for item in reversed(summary.stack):
+        if item.filename.startswith(prefix):
+            file, line = item.filename, item.lineno
+            # Python stores runtime columns as UTF-8 byte offsets. The editor uses UTF-16.
+            source = _traceback.linecache.getline(file, line)
+            start = source.encode()[:item.colno or 0].decode(errors="ignore")
+            column = len(start.encode("utf-16-le")) // 2 + 1
+            break
+    if isinstance(error, SyntaxError) and (error.filename or "").startswith(prefix):
+        file, line = error.filename, error.lineno or 0
+        start = (error.text or "")[:max(0, (error.offset or 1) - 1)]
+        column = len(start.encode("utf-16-le")) // 2 + 1
+    message = error.msg if isinstance(error, SyntaxError) else str(error)
+    return {"name":type(error).__name__, "message":message.replace(prefix, "")[:500],
+            "file":_os.path.basename(file), "line":line, "column":column,
+            "detail":"".join(summary.format()).replace(prefix, "")[-10000:]}
+
+# Only inspect known built-ins. A student's __repr__ may itself change the program.
+def _preview(value, depth=0):
+    kind = type(value)
+    if kind is str or kind is bytes:
+        return repr(value[:80]) + ("…" if len(value) > 80 else "")
+    if kind is int and value.bit_length() > 512:
+        return "<велике ціле число>"
+    if kind in (int, float, complex, bool, range, type(None)):
+        return repr(value)
+    if depth < 2 and kind in (list, tuple, set, dict):
+        left, right = ("[","]") if kind is list else ("(",")") if kind is tuple else ("{","}")
+        if kind is set and not value:
+            return "set()"
+        if kind is dict:
+            items = [_preview(k,depth+1)+": "+_preview(v,depth+1) for k,v in _islice(value.items(),6)]
+        else:
+            items = [_preview(v,depth+1) for v in _islice(value,6)]
+        if len(value) > 6:
+            items.append("…")
+        return left + ", ".join(items) + ("," if kind is tuple and len(value) == 1 else "") + right
+    return "<" + kind.__name__ + ">"
+
+def _snapshot(frame):
+    values = []
+    for key, value in frame.f_locals.items():
+        if not isinstance(key, str) or key.startswith("__") or callable(value) or type(value) is type(_sys):
+            continue
+        text = _preview(value)
+        values.append({"name":key[:64], "type":type(value).__name__[:48],
+                       "value":text[:119]+"…" if len(text)>120 else text})
+        if len(values) == 20:
+            break
+    return values
+
+class TraceLimit(BaseException):
+    pass
+
+class _Recorder:
+    def __init__(self, path):
+        self.prefix = _os.path.dirname(path) + "/"
+        self.frames = []
+        self.pending = {}
+        self.truncated = False
+
+    def __call__(self, frame, event, arg):
+        filename = frame.f_code.co_filename
+        if not filename.startswith(self.prefix):
+            return None
+        if event not in ("line","return"):
+            return self
+        # "line" is delivered before execution. Finish the previous line in that
+        # particular frame, so nested calls and imports keep their own locals.
+        previous = self.pending.pop(frame, None)
+        if previous and len(self.frames) < 500:
+            if not _stdout.closed:
+                _stdout.flush()
+            self.frames.append({"file":_os.path.basename(filename),"line":previous,
+                                "vars":_snapshot(frame),"offset":_offset()})
+        if event == "line":
+            if len(self.frames) + len(self.pending) >= 500:
+                self.truncated = True
+                raise TraceLimit("Досягнуто межі у 500 кроків. Перевір умову циклу або запусти програму без запису кроків.")
+            self.pending[frame] = frame.f_lineno
+        return self
+
+async def _execute(code, path, debug):
+    namespace = {"__name__": "__main__", "__file__": path}
+    recorder = _Recorder(path) if debug else None
+    report = {}
+    try:
+        compiled = compile(code, path, "exec", flags=_ast.PyCF_ALLOW_TOP_LEVEL_AWAIT, dont_inherit=True)
+        if recorder:
+            _sys.settrace(recorder)
+        try:
+            result = eval(compiled, namespace)
+            if result is not None:
+                await result
+        finally:
+            _sys.settrace(None)
+    except BaseException as error:
+        report["diagnostic"] = _diagnostic(error, path)
+    if recorder:
+        report.update(frames=recorder.frames, truncated=recorder.truncated)
+        recorder.pending.clear()
+    return _json.dumps(report)
 
 def _flush():
     _tk._flush()

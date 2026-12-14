@@ -1,0 +1,286 @@
+html:has(body.python-focus-mode),body.python-focus-mode{overflow:hidden}
+body.python-focus-mode .content>main{width:100%;max-width:none;min-height:0;padding:0;margin:0}
+.py-lab{
+ --py-bg:#fff;--py-panel:#f4f7fc;--py-ink:#172941;--py-muted:#566b8b;--py-line:#d8e2ef;
+ --py-brand:#1859d9;--py-tint:#eaf2ff;--py-good:#097753;--py-success:#e3f7ef;
+ --py-danger:#bc2432;--py-error:#fff1f0;--py-warn:#916117;--py-purple:#8637bc;--py-orange:#b75500;
+ --py-base:16px;--py-mono:Consolas,'Liberation Mono','Courier New',monospace;
+ --py-rail:46px;--py-touch:36px;--py-hair:1px solid var(--py-line);
+ display:flex;flex-direction:column;min-width:0;isolation:isolate;overflow:hidden;
+ height:var(--python-height,100dvh);background:var(--py-bg);color:var(--py-ink);color-scheme:light;
+ font:13px/1.46 system-ui,sans-serif;
+ padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)
+}
+.py-lab[data-theme=dark]{
+ color-scheme:dark;--py-bg:#191f2d;--py-panel:#212937;--py-ink:#eff4ff;--py-muted:#a8bad2;
+ --py-line:#354256;--py-brand:#8bbaff;--py-tint:#253a55;--py-good:#84dfbb;--py-success:#203c36;
+ --py-danger:#ffacaf;--py-error:#42232e;--py-warn:#ffda89;--py-purple:#d5a3ff;--py-orange:#ffb670
+}
+.py-lab [hidden],.py-lab .py-narrow{display:none!important}
+.py-lab :where(button,summary,.py-back){
+ min-height:var(--py-touch);min-width:var(--py-touch);border:0;border-radius:9px;padding:5px 8px;
+ color:inherit;background:transparent;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;
+ font:500 13px/1.3 system-ui,sans-serif;gap:6px;list-style:none;touch-action:manipulation
+}
+.py-lab summary::-webkit-details-marker{display:none}
+.py-lab :where(input,textarea,select){
+ min-height:36px;min-width:0;border:var(--py-hair);border-radius:8px;padding:7px 9px;color:inherit;
+ background:var(--py-bg);font-size:14px;accent-color:var(--py-brand)
+}
+.py-lab :where(input,textarea)::placeholder{color:var(--py-muted)}
+.py-lab :is(button,.py-back,summary):hover{color:var(--py-brand);background:var(--py-tint)}
+.py-lab :is(a,button,summary,textarea,input,select,[tabindex]):focus-visible{outline:2px solid var(--py-brand);outline-offset:-2px}
+.py-lab button:disabled{opacity:.38;cursor:default}
+.py-lab .py-icon{display:block;flex:none;width:17px;height:17px}
+.py-lab p{color:var(--py-muted);margin:6px 0}
+.py-lab :where(pre,code){font-family:var(--py-mono)}
+.py-lab :is(.py-row,.py-actions,.py-top,.py-files,.python-file-tabs,.py-tabs,.python-dialog-actions){
+ display:flex;align-items:center;gap:6px;min-width:0
+}
+.py-lab .py-actions,.py-lab .python-dialog-actions{flex-wrap:wrap}
+.py-lab .py-top{position:relative;flex:none;padding:8px 12px;gap:7px;border-bottom:var(--py-hair);z-index:5}
+.py-lab .py-title{border-color:transparent;flex:1;max-width:300px;min-width:0;font-size:15px;font-weight:650;text-overflow:ellipsis}
+.py-lab .py-title:is(:hover,:focus){border-color:var(--py-line)}
+.py-lab .python-save{color:var(--py-muted);margin-right:auto;font-size:12px;font-weight:400}
+.py-lab .python-save .py-icon,.py-lab .py-version::before{color:var(--py-good)}
+.py-lab .python-save[data-state=dirty] .py-icon{color:var(--py-warn)}
+.py-lab .python-save[data-state=error]{color:var(--py-danger)}
+.py-lab .py-run,.py-lab .py-primary,.py-lab .python-dialog .primary{
+ background:#0f7856;color:white;border:0;padding-inline:13px
+}
+.py-lab .py-run:hover,.py-lab .py-primary:hover,.py-lab .python-dialog .primary:hover{background:#096246;color:white}
+.py-lab :is(.py-run,.py-stop) svg{fill:currentColor;width:15px;height:15px}
+.py-lab .py-stop{color:var(--py-danger)}
+.py-lab .py-step,.py-lab .py-files button[aria-pressed=true],.py-lab .python-menu[open] summary,.py-lab .py-file summary{
+ color:var(--py-brand);background:var(--py-tint)
+}
+.py-lab .py-step{padding-inline:12px}
+.py-lab .py-more summary span,.py-lab [data-tab=tk] span{display:none}
+.py-lab .python-menu-body{
+ position:absolute;inset:auto auto auto 8px;top:calc(100% - 4px);max-height:calc(var(--python-height) - 68px);
+ overflow:auto;overscroll-behavior:contain;padding:6px;width:min(284px,96%);border:var(--py-hair);
+ border-radius:14px;background:var(--py-bg);box-shadow:0 12px 40px #09194026
+}
+.py-lab .py-more .python-menu-body{left:auto;right:8px}
+.py-lab .python-menu-body button{width:100%;justify-content:flex-start;padding:9px 12px;gap:12px}
+.py-lab .python-menu-body button svg{color:var(--py-muted)}
+.py-lab .python-menu-body hr{margin:5px;border:none;border-bottom:var(--py-hair)}
+.py-lab .py-font{padding:0 8px 0 12px}
+.py-lab .py-font span{flex:1}
+.py-lab .py-font button{width:auto}
+.py-lab .python-main{
+ flex:1;display:grid;min-width:0;min-height:0;
+ grid-template-columns:minmax(0,1fr) 1px clamp(268px,var(--py-split),calc(100% - 300px));grid-template-rows:minmax(0,1fr)
+}
+.py-lab .py-left,.py-lab .python-side,.py-lab .python-result{
+ display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden
+}
+.py-lab .py-handle{background:var(--py-line);position:relative;cursor:col-resize;touch-action:none;z-index:2}
+.py-lab .py-handle::before{content:'';position:absolute;inset:0 -5px}
+.py-lab .py-handle:is(:hover,:focus-visible){background:var(--py-brand);box-shadow:0 0 0 1px var(--py-brand)}
+.py-lab .py-files,.py-lab .py-tabs{
+ flex:none;height:var(--py-rail);padding:4px 9px;background:var(--py-panel);border-bottom:var(--py-hair)
+}
+.py-lab .python-file-tabs{overflow-x:auto;scrollbar-width:none;flex:1;position:relative}
+.py-lab .python-file-tabs button{flex:none;font:600 14px/1.3 var(--py-mono)}
+.py-lab .python-file-tabs span{max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.py-lab .python-file-tabs small{
+ background:var(--py-success);color:var(--py-good);font:650 11px/1.35 system-ui;padding:3px 6px;border-radius:6px
+}
+.py-lab .python-file-tabs button[aria-pressed=true]{background:var(--py-bg);color:var(--py-ink);box-shadow:0 1px 5px #24304612}
+.py-lab .python-file-tabs svg,.py-lab .py-task>svg{color:var(--py-brand)}
+.py-lab .py-files>button{flex:none}
+.py-lab .py-task{display:flex;align-items:flex-start;gap:9px;background:var(--py-tint);padding:9px 9px 9px 15px;max-height:28%;overflow:auto;flex:none}
+.py-lab .py-task>svg{margin-top:2px}
+.py-lab .py-task span{white-space:pre-wrap;overflow-wrap:anywhere;flex:1}
+.py-lab .py-task button{margin:-7px 0;min-height:34px;color:var(--py-brand)}
+.py-lab .py-tabs{justify-content:space-evenly;gap:2px;padding-inline:6px}
+.py-lab .py-tabs button[aria-pressed=true]{background:var(--py-bg);color:var(--py-brand);box-shadow:0 1px 5px #2538501c}
+.py-lab .python-side{container:py-side / inline-size}
+.py-lab .python-result{flex:1}
+.py-lab .py-console-head{padding:3px 8px 0 14px;gap:2px;flex:none;font-size:12px;color:var(--py-muted)}
+.py-lab .py-console-head>span,.py-lab .py-generated strong{flex:1;min-width:0;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.py-lab .py-console-head button{min-height:32px;min-width:32px;padding:6px}
+.py-lab .py-log{position:relative;padding:0 15px 12px;overflow:auto;flex:1;min-height:0;overscroll-behavior:contain}
+.py-lab .python-terminal{
+ font:400 var(--py-size)/1.65 var(--py-mono);white-space:pre-wrap;overflow-wrap:anywhere;margin:0
+}
+.py-lab .python-terminal [data-stream=input]{color:var(--py-brand);font-weight:600}
+.py-lab .python-terminal [data-stream=stderr]{color:var(--py-danger)}
+.py-lab .py-welcome button,.py-lab .py-generated button,.py-lab .py-playback button,.py-lab .python-guide-example button{
+ color:var(--py-brand);background:var(--py-tint)
+}
+.py-lab .py-welcome p{max-width:32ch;margin:8px 0 14px}
+.py-lab .python-live-input,.py-lab .python-stdin{
+ padding:0 12px 9px;overflow:auto;flex:none;max-height:55%;overscroll-behavior:contain
+}
+.py-lab .python-live-input label{display:block;overflow-wrap:anywhere;font:var(--py-size)/1.5 var(--py-mono);margin-bottom:5px;white-space:pre-wrap}
+.py-lab .python-live-input input{flex:1;font:16px var(--py-mono)}
+.py-lab .python-stdin{border-top:var(--py-hair);font-size:12px;padding-bottom:0}
+.py-lab .python-stdin summary{display:flex;justify-content:flex-start;color:var(--py-muted);min-height:40px;padding:0 3px}
+.py-lab .python-stdin summary small{flex:1;color:var(--py-brand);font-size:12px}
+.py-lab .python-stdin[open] summary svg:last-child{transform:rotate(180deg)}
+.py-lab .python-stdin textarea{width:100%;resize:vertical;font-family:var(--py-mono);margin:2px 0 6px}
+.py-lab .py-generated>div{margin-top:8px;border:var(--py-hair);border-radius:10px;padding:5px 8px}
+.py-lab .py-issue{background:var(--py-error);color:var(--py-danger);padding:11px;border-radius:12px;overflow-wrap:anywhere;margin-top:4px}
+.py-lab .py-issue :is(p,details){color:var(--py-ink)}
+.py-lab .py-issue button{background:var(--py-bg);color:var(--py-danger)}
+.py-lab .py-issue summary{padding:0;margin-top:5px;font-size:12px;min-height:26px;color:var(--py-muted);display:list-item;list-style:revert;line-height:26px}
+.py-lab .py-issue pre,.py-lab .py-history-preview{white-space:pre-wrap;overflow-wrap:anywhere}
+.py-lab .py-vars{border-top:var(--py-hair);padding:10px 14px;max-height:46%;overflow:auto;flex:none}
+.py-lab .py-vars-list{font:14px/1.4 var(--py-mono);color:var(--py-muted);margin-top:5px}
+.py-lab .py-var{display:grid;grid-template-columns:1fr .85fr 1.6fr;padding:6px;align-items:center;gap:5px;color:var(--py-ink);overflow-wrap:anywhere}
+.py-lab .py-var small{color:var(--py-muted)}
+.py-lab .py-var code:last-child{text-align:right}
+.py-lab .py-changed{color:var(--py-brand);border-radius:6px;background:var(--py-tint)}
+.py-lab .py-playback{padding:5px 9px;border-top:var(--py-hair);font-size:12px;color:var(--py-muted);flex:none}
+.py-lab .py-playback input{flex:1;min-width:26px;padding:0;max-width:200px}
+.py-lab .py-playback code{margin-left:auto;min-width:0;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;color:var(--py-brand);font-size:14px}
+.py-lab .py-playback span{flex:none}
+.py-lab .py-status{background:var(--py-panel);border-top:var(--py-hair);padding:1px 14px;gap:12px;color:var(--py-muted);font-size:12px}
+.py-lab .py-status>*{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.py-lab .py-version::before{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;background:currentColor;margin-right:7px}
+.py-lab[data-state=boot] .py-version::before{color:var(--py-warn)}
+.py-lab .py-status .py-offline{min-height:30px;font-size:12px;padding:5px}
+.py-lab .py-cursor{margin-left:auto}
+.py-lab .python-status{color:var(--py-brand);text-align:right}
+.py-lab .python-dialog{
+ width:min(485px,95vw);max-height:calc(var(--python-height) - 22px);overflow:auto;overscroll-behavior:contain;
+ border:var(--py-hair);border-radius:16px;padding:18px;background:var(--py-bg);color:var(--py-ink)
+}
+.py-lab .python-dialog::backdrop{background:#08162c75}
+.py-lab .python-dialog form{display:grid;gap:10px;min-width:0}
+.py-lab .python-dialog h2{font-size:18px;margin:0}
+.py-lab .python-dialog :is(p,select,fieldset){margin-block:10px}
+.py-lab .python-dialog :is(select,textarea){width:100%}
+.py-lab .python-dialog :is(a,[role=alert]){color:var(--py-brand)}
+.py-lab .python-dialog-actions{justify-content:flex-end}
+.py-lab .py-dialog-top{justify-content:space-between}
+.py-lab .python-library-options{border:var(--py-hair);border-radius:12px}
+.py-lab .python-library-options label{display:flex;align-items:center;gap:9px;padding-block:4px}
+.py-lab .python-library-options input{width:18px;height:18px;margin:0}
+.py-lab .python-library-options small{color:var(--py-muted);display:block}
+.py-lab .python-window,.py-lab .python-guide-pane{flex:1;min-width:0;min-height:0;overflow:auto;padding:12px;overscroll-behavior:contain}
+.py-lab .python-guide-search{position:sticky;top:-12px;background:var(--py-bg);padding:6px 0 12px}
+.py-lab .python-guide-search input{width:100%}
+.py-lab .python-guide-topic{border-bottom:var(--py-hair)}
+.py-lab .python-guide-topic summary{justify-content:flex-start;width:100%;text-align:left;min-height:40px}
+.py-lab .python-guide-topic summary::before{content:'›';color:var(--py-brand);font-size:18px}
+.py-lab .python-guide-topic[open] summary::before{transform:rotate(90deg)}
+.py-lab .python-guide-topic-body{padding:0 10px 8px}
+.py-lab .python-guide-command{color:var(--py-brand);font-weight:600;overflow-wrap:anywhere}
+.py-lab .python-guide-commands dd{margin:2px 0 8px;color:var(--py-muted)}
+.py-lab .python-guide-example h3{font-size:14px;margin:10px 0 6px}
+.py-lab .python-guide-example pre,.py-lab .py-history-preview{padding:10px;background:var(--py-panel);overflow:auto;max-height:34vh;border-radius:9px}
+
+/* Keep the console on the side on short, wide screens. */
+@container py-side (width < 375px){
+ .py-lab .py-tabs{gap:0;padding-inline:3px}
+ .py-lab .py-tabs button{padding-inline:6px;gap:4px;font-size:12px}
+ .py-lab .py-log{padding-inline:10px}
+ .py-lab .py-console-head{padding-inline:9px}
+}
+@container py-side (width < 325px){
+ .py-lab .py-tabs button:not([data-tab=tk]) svg{display:none}
+}
+@media(max-width:940px){
+ .py-lab .python-save span,.py-lab .py-wide{display:none}
+ .py-lab .py-narrow{display:flex!important}
+ .py-lab .py-top{gap:4px;padding:6px 8px}
+ .py-lab .py-title{max-width:none}
+ .py-lab .py-playback{padding-inline:4px;gap:4px}
+ .py-lab .py-playback input{max-width:75px}
+ .py-lab .py-cursor{display:none}
+ .py-lab .python-status{margin-left:auto}
+ .py-lab .py-files{padding-inline:5px;gap:2px}
+}
+@media(max-width:760px),(pointer:coarse){
+ .py-lab{--py-touch:39px;--py-rail:47px}
+ .py-lab .py-title,.py-lab .python-dialog :is(input,textarea,select),.py-lab .python-stdin textarea,.py-lab .python-guide-search input{font-size:16px}
+ .py-lab .py-tabs button{min-height:37px}
+ .py-lab .py-handle::before{inset:0 -7px}
+ .py-lab .py-status{padding-inline:9px;gap:6px}
+ .py-lab .py-playback button{padding:4px}
+ .py-lab .py-files>button{padding:5px}
+ .py-lab .python-file-tabs button{padding-inline:5px;font-size:13px}
+ .py-lab .py-task{padding:7px 5px 7px 9px;font-size:12px;gap:5px}
+ .py-lab .py-playback code{font-size:12px}
+ .py-lab .py-file summary span{display:none}
+}
+@media(max-width:675px){
+ .py-lab .py-top{padding:4px;gap:2px}
+ .py-lab .py-run span,.py-lab .py-step span,.py-lab .py-stop:disabled{display:none}
+ .py-lab .py-run,.py-lab .py-step,.py-lab .py-stop{padding:5px}
+ .py-lab .py-title{padding-inline:4px}
+ .py-lab:is([data-state=running],[data-state=input]) .py-step{display:none}
+ .py-lab .py-playback input{width:30px;min-width:24px}
+ .py-lab .py-playback code{max-width:35%}
+ .py-lab .py-top .python-save{display:none}
+ .py-lab .py-file summary{position:relative}
+ .py-lab:has(.python-save[data-state]) .py-file summary::after{
+  content:'';position:absolute;bottom:4px;right:4px;width:7px;height:7px;border-radius:50%;background:var(--py-good);border:1px solid var(--py-bg)
+ }
+ .py-lab:has(.python-save[data-state=dirty]) .py-file summary::after{background:var(--py-warn)}
+ .py-lab:has(.python-save[data-state=error]) .py-file summary::after{background:var(--py-danger)}
+ .py-lab .py-status,.py-lab .py-status .py-offline{font-size:11px}
+ .py-lab .py-status .py-offline{padding:3px}
+ .py-lab .py-status .py-offline span{display:none}
+}
+@media(max-width:675px) and (min-height:481px),(max-width:559px){
+ .py-lab .python-main{
+  grid-template-columns:minmax(0,1fr);
+  grid-template-rows:minmax(0,1fr) 1px clamp(142px,var(--py-split),calc(100% - 154px))
+ }
+ .py-lab .py-handle{cursor:row-resize}
+ .py-lab .py-handle::before{inset:-7px 0}
+ .py-lab .py-handle::after{content:'';position:absolute;inset:-2px auto auto calc(50% - 18px);height:4px;width:36px;background:var(--py-line);border-radius:4px}
+ .py-lab.py-collapsed .python-main{grid-template-rows:minmax(0,1fr) 1px var(--py-rail)}
+ .py-lab.py-collapsed .python-side>*:not(.py-tabs){display:none}
+ .py-lab .py-playback{padding-block:3px}
+ .py-lab .py-vars{padding:4px 9px}
+ .py-lab .py-var{padding:3px}
+ .py-lab[data-playback=true] .python-stdin,.py-lab[data-state=input] .python-stdin{display:none}
+ .py-lab[data-state=input] .python-main{grid-template-rows:minmax(0,1fr) 1px max(183px,var(--py-split))}
+ .py-lab .py-issue{font-size:12px;padding:8px}
+ .py-lab .py-issue button{min-height:35px}
+}
+@media(max-width:375px){
+ .py-lab .py-top{gap:1px;padding-inline:2px}
+ .py-lab .py-top>:is(button,a),.py-lab .py-top summary{min-width:36px;padding-inline:4px}
+ .py-lab .py-playback code{display:none}
+ .py-lab .py-playback input{max-width:none}
+ .py-lab .py-files>button[aria-pressed] span{display:none}
+}
+.py-lab.py-short{--py-rail:39px;--py-touch:34px}
+.py-lab.py-short .py-top{padding-block:3px}
+.py-lab.py-short .py-tabs button{min-height:32px}
+.py-lab.py-short .py-status{display:none}
+.py-lab.py-short .py-playback{padding-block:2px}
+.py-lab.py-short .py-vars{padding:3px 8px}
+.py-lab.py-short :is(.py-var,.py-task){padding-block:3px}
+.py-lab.py-short .py-var{font-size:13px}
+.py-lab.py-short:is([data-playback=true],[data-state=input]) .python-stdin{display:none}
+.py-lab.py-short .py-vars-list{margin:0}
+.py-lab.py-short .py-task{max-height:21%}
+.py-lab.py-short .py-console-head{padding-block:0}
+.py-lab.py-short .py-issue{padding:6px}
+.py-lab.py-short .python-live-input{max-height:80%}
+.py-lab.py-focus .python-main{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+.py-lab.py-focus :is(.py-handle,.python-side){display:none}
+.py-lab .py-generated button:first-of-type{flex:1;min-width:0;display:block;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;text-align:left}
+.py-lab .py-left{container:py-left / inline-size}
+@container py-left (width < 475px){
+ .py-lab .py-playback code{display:none}
+ .py-lab .py-playback input{max-width:none}
+}
+@container py-left (width < 344px){
+ .py-lab .py-files>button[aria-pressed] span{display:none}
+ .py-lab .py-playback{gap:2px}
+}
+.py-lab.py-tiny .py-files,.py-lab.py-tiny .py-task,.py-lab.py-tiny .py-console-head{display:none}
+.py-lab.py-tiny .py-tabs{height:34px}
+.py-lab.py-tiny .py-status{display:none}
+.py-lab.py-tiny .python-live-input{max-height:100%}
+@media(max-width:559px){
+ .py-lab.py-tiny[data-state=input] .python-main{grid-template-rows:0 0 minmax(0,1fr)}
+}
