@@ -26,6 +26,10 @@ function color(value) {
   return '';
 }
 function fontStyles(style, spec, usePoints=false) {
+  if(typeof spec==='string'){
+    const parts=/^(?:\{([^{}]+)\}|(.+?))\s+(-?\d+)(?:\s+(.+))?$/.exec(spec.trim().slice(0,160));
+    if(parts)spec=[parts[1]||parts[2],parts[3],parts[4]||''];
+  }
   const data = Array.isArray(spec) ? {family:spec[0],size:spec[1],detail:spec.slice(2).join(' ')} :
     (spec && typeof spec === 'object' ? {...spec} : {family:spec});
   const detail = ['detail','weight','slant'].map(key=>text(data[key],50)).join(' ');
@@ -118,16 +122,97 @@ export function createTkView(send) {
   let revision=0, dialogId=null;
   const emit=(id,event,details)=>send({type:'tk-event',id,event,...details});
 
-  function mouseData(node,event){
-    const box=node.getBoundingClientRect();
-    const dimensions=node.viewBox?.baseVal;
+  // Route a physical event once, from its innermost widget. Python handles
+  // the widget, its parents and bind_all in order, including return "break".
+  const targets=new WeakMap();
+  const targetOf=node=>node?.closest?.('.python-tk-titlebar')?null:targets.get(node?.closest?.('.python-tk-widget'));
+  function listen(name,callback,options){
+    windows.addEventListener(name,event=>{
+      const record=targetOf(event.target);
+      if(record)callback(record,event);
+    },options);
+  }
+  function state(event,buttons=event.buttons||0){
+    return (event.shiftKey?1:0)|(event.ctrlKey?4:0)|(event.altKey?8:0)|(event.metaKey?64:0)|
+      (buttons&1?256:0)|(buttons&4?512:0)|(buttons&2?1024:0);
+  }
+  function mouseData(record,event){
+    const node=record.kind==='canvas'||record.kind==='window'?record.control:record.outer;
+    const box=node.getBoundingClientRect(),dimensions=node.viewBox?.baseVal;
     return {x:Math.round((event.clientX-box.left)*(dimensions?.width||box.width)/Math.max(1,box.width)),
-      y:Math.round((event.clientY-box.top)*(dimensions?.height||box.height)/Math.max(1,box.height)),button:event.button+1};
+      y:Math.round((event.clientY-box.top)*(dimensions?.height||box.height)/Math.max(1,box.height)),
+      xRoot:Math.round(event.screenX),yRoot:Math.round(event.screenY),
+      state:state(event),time:Math.round(event.timeStamp)};
+  }
+
+  let lastPress;
+  listen('pointerdown',(record,event)=>{
+    if(!event.isPrimary)return;
+    const {id,events,kind}=record;
+    const drag=events.has('motion')||events.has('drag');
+    if(!events.has('pointer')&&!events.has('pointer-release')&&!drag)return;
+    const {clientX:x,clientY:y,timeStamp:time,button}=event;
+    // Count presses here instead of emitting a second, synthetic dblclick.
+    // This covers right clicks and taps as well as the primary mouse button.
+    const repeated=lastPress?.id===id&&lastPress.button===button&&time-lastPress.time<=500&&
+      Math.hypot(x-lastPress.x,y-lastPress.y)<=(event.pointerType==='touch'?14:6);
+    record.count=repeated?Math.min(3,lastPress.count+1):1;
+    lastPress={id,button,x,y,time,count:record.count};
+    record.lastMove=undefined;
+    if((drag||events.has('pointer-release'))&&['label','canvas'].includes(kind)){
+      record.control.setPointerCapture(event.pointerId);
+    }
+    if(events.has('pointer'))emit(id,'pointer',{...mouseData(record,event),button:button+1,
+      count:record.count,state:state(event,0)});
+    // A touch drag has no subsequent click to transfer focus from an Entry.
+    if(event.pointerType==='touch'&&(kind==='canvas'||kind==='label'))record.focusNode.focus({preventScroll:true});
+  });
+  listen('pointerup',(record,event)=>{
+    if(!event.isPrimary||!record.events.has('pointer-release'))return;
+    emit(record.id,'pointer-release',{...mouseData(record,event),button:event.button+1,
+      count:record.count||1,state:state(event,[1,4,2][event.button])});
+  });
+  listen('pointercancel',()=>{lastPress=undefined;});
+  listen('pointermove',(record,event)=>{
+    if(!event.isPrimary||event.timeStamp-record.lastMove<32)return;
+    if(!record.events.has('motion')&&!(event.buttons&&record.events.has('drag')))return;
+    record.lastMove=event.timeStamp;
+    emit(record.id,'motion',mouseData(record,event));
+  });
+  for(const [type,name] of [['pointerover','enter'],['pointerout','leave']]){
+    listen(type,(record,event)=>{
+      if(event.isPrimary&&record.events.has(name)&&targetOf(event.relatedTarget)!==record){
+        emit(record.id,name,mouseData(record,event));
+      }
+    });
+  }
+  listen('contextmenu',(record,event)=>{
+    if(record.events.has('contextmenu'))event.preventDefault();
+  });
+  listen('wheel',(record,event)=>{
+    if(!record.events.has('wheel')||!event.deltaY)return;
+    event.preventDefault();
+    emit(record.id,'wheel',{...mouseData(record,event),delta:-120*Math.sign(event.deltaY)});
+  },{passive:false});
+  for(const [type,name] of [['focusin','focus'],['focusout','blur']]){
+    listen(type,(record,event)=>{
+      if(record.events.has(name))emit(record.id,name,{time:Math.round(event.timeStamp)});
+    });
+  }
+  for(const [type,name] of [['keydown','key'],['keyup','release']]){
+    listen(type,(record,event)=>{
+      event.stopPropagation();
+      if(!record.events.has(name)||event.isComposing)return;
+      if(!inputKinds.has(record.kind)&&/^Arrow/.test(event.key))event.preventDefault();
+      emit(record.id,name,{key:text(event.key,32),keycode:event.keyCode,state:state(event),time:Math.round(event.timeStamp)});
+    });
   }
 
   function createRecord(id,kind){
     const outer=el('div',{className:'python-tk-widget python-tk-'+kind});
-    const record={outer,kind};
+    const record={outer,kind,id};
+    targets.set(outer,record);
+    const invoke=event=>emit(id,'invoke',{button:event.detail?1:0});
     const input=(value,event='input',details={})=>{
       record.pending=++revision;
       emit(id,event,{value,revision,...details});
@@ -151,11 +236,11 @@ export function createTkView(send) {
       case 'label':
         record.control=el('span',{className:'python-tk-label-text'});outer.append(record.control);break;
       case 'button':
-        record.control=el('button',{type:'button',onClick:event=>emit(id,'invoke',mouseData(record.control,event))});
+        record.control=el('button',{type:'button',onClick:invoke});
         outer.append(record.control);break;
       case 'check':
       case 'radio':
-        record.control=el('input',{type:kind==='check'?'checkbox':'radio',onClick:()=>emit(id,'invoke')});
+        record.control=el('input',{type:kind==='check'?'checkbox':'radio',onClick:invoke});
         record.title=el('span');outer.append(el('label',{},record.control,record.title));break;
       case 'entry':
       case 'spin':
@@ -181,40 +266,12 @@ export function createTkView(send) {
         record.control=el('hr');outer.append(record.control);break;
       case 'canvas':{
         const canvas=svg('svg',{role:'img','aria-label':'Полотно',preserveAspectRatio:'none',tabindex:0});
-        canvas.addEventListener('dblclick',event=>emit(id,'double',mouseData(canvas,event)));
-        let lastDrag=0, pointer;
-        canvas.addEventListener('pointerdown',event=>{
-          pointer=event.pointerId;
-          if(record.bound)emit(id,'pointer',mouseData(canvas,event));
-        });
-        canvas.addEventListener('pointerup',event=>{
-          pointer=undefined;
-          if(record.bound)emit(id,'pointer-release',mouseData(canvas,event));
-        });
-        canvas.addEventListener('pointercancel',()=>{pointer=undefined;});
-        canvas.addEventListener('pointerleave',()=>{pointer=undefined;});
-        canvas.addEventListener('pointermove',event=>{
-          if(!record.bound||pointer!==event.pointerId||event.timeStamp-lastDrag<34)return;
-          lastDrag=event.timeStamp;
-          emit(id,'drag',mouseData(canvas,event));
-        });
         record.control=canvas;outer.append(canvas);break;
       }
     }
-    if(!['canvas','button','check','radio'].includes(kind))outer.addEventListener('click',event=>{
-      if(record.bound&&event.target===record.control)emit(id,'pointer',mouseData(record.control,event));
-    });
-    if(boxKinds.has(kind))outer.addEventListener('click',event=>{
-      if(record.bound&&event.target===outer)emit(id,'pointer',mouseData(outer,event));
-    });
-    const keys=(event,eventName)=>{
-      if(kind==='window'&&event.target!==outer)return;
-      event.stopPropagation();
-      emit(id,eventName,{key:text(event.key,50)});
-    };
-    outer.addEventListener('keydown',event=>keys(event,'key'));
-    outer.addEventListener('keyup',event=>keys(event,'release'));
+    record.focusNode=boxKinds.has(kind)?outer:record.control;
     if(boxKinds.has(kind))outer.tabIndex=0;
+    if(['label','progress','separator'].includes(kind))record.control.tabIndex=-1;
     if(boxKinds.has(kind))record.pack={
       top:el('div',{className:'python-tk-pack-column'}),bottom:el('div',{className:'python-tk-pack-column'}),
       left:el('div',{className:'python-tk-pack-side'}),right:el('div',{className:'python-tk-pack-side python-tk-pack-right'}),
@@ -261,7 +318,13 @@ export function createTkView(send) {
       control.disabled=state==='disabled';
       if(['entry','text','spin'].includes(kind))control.readOnly=state==='readonly';
     }
-    record.bound=model.bind===true;
+    if(kind==='label'){
+      const clickable=record.events.has('pointer')||record.events.has('pointer-release');
+      if(!options.cursor&&clickable)style.cursor='pointer';
+      const drag=record.events.has('drag')||record.events.has('motion');
+      style.touchAction=drag?'none':clickable?'manipulation':'';
+      style.userSelect=clickable||drag?'none':'';
+    }
     if(record.title&&kind!=='window')record.title.textContent=scalar(options.text);
     switch(kind){
       case 'window':
@@ -338,7 +401,7 @@ export function createTkView(send) {
     }
     if(model.focus&&record.focus!==model.focus){
       record.focus=model.focus;
-      queueMicrotask(()=>control.focus({preventScroll:true}));
+      queueMicrotask(()=>record.focusNode.focus({preventScroll:true}));
     }
   }
 
@@ -401,14 +464,20 @@ export function createTkView(send) {
 
   function update(model){
     const seen=new Set();
-    function walk(node,depth=0){
+    function walk(node,depth=0,inherited=[]){
       const id=node?.id,kind=node?.kind;
       if(depth>14||seen.size>=180||!Number.isSafeInteger(id)||id<1||seen.has(id)||!kinds.has(kind))return null;
       seen.add(id);
       let record=records.get(id);
       if(!record||record.kind!==kind){record=createRecord(id,kind);records.set(id,record);}
+      const firstRender=!record.events;
+      record.events=new Set(inherited);
+      if(Array.isArray(node.events))for(const key of node.events)record.events.add(key);
+      if(firstRender&&kind==='window'&&(record.events.has('key')||record.events.has('release'))){
+        queueMicrotask(()=>record.outer.focus({preventScroll:true}));
+      }
       paint(record,node);
-      if(boxKinds.has(kind))childrenOf(record,node,child=>walk(child,depth+1));
+      if(boxKinds.has(kind))childrenOf(record,node,child=>walk(child,depth+1,record.events));
       return record.outer;
     }
     const roots=Array.isArray(model?.windows)?model.windows.slice(0,8).filter(node=>node?.kind==='window'):[];
@@ -417,5 +486,5 @@ export function createTkView(send) {
     for(const id of records.keys())if(!seen.has(id))records.delete(id);
   }
 
-  return {element,update,clear(){update(null);revision=0;}};
+  return {element,update,clear(){update(null);revision=0;lastPress=undefined;}};
 }

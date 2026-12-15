@@ -7,6 +7,7 @@ import re
 import sys
 import traceback
 import types
+from enum import StrEnum
 
 import _school_tk as _bridge
 
@@ -174,18 +175,122 @@ class Font:
         return self.options.get(option, "")
 
 
+# Normalize aliases once, so bind, replacement and unbind share a single key.
+_event_kinds = {
+    "Button": "pointer", "ButtonPress": "pointer", "ButtonRelease": "pointer-release",
+    "Motion": "motion", "Enter": "enter", "Leave": "leave", "MouseWheel": "wheel",
+    "Key": "key", "KeyPress": "key", "KeyRelease": "release",
+    "FocusIn": "focus", "FocusOut": "blur",
+}
+_modifiers = {"Shift": 1, "Control": 4, "Ctrl": 4, "Alt": 8, "Meta": 64}
+for _button in range(1, 4):
+    _modifiers[f"B{_button}"] = _modifiers[f"Button{_button}"] = 128 << _button
+
+
+def _pattern(sequence):
+    if sequence.startswith("<<") and sequence.endswith(">>"):
+        return (sequence, "", 0, 1)
+    if len(sequence) == 1:
+        return ("key", sequence, 0, 1)
+    parts = re.split(r"[-\s]+", sequence.strip("<>"))
+    mask, count = 0, 1
+    while len(parts) > 1:
+        if parts[0] in _modifiers:
+            mask |= _modifiers[parts.pop(0)]
+        elif parts[0] in ("Double", "Triple"):
+            count = 2 if parts.pop(0) == "Double" else 3
+        else:
+            break
+    if len(parts) == 1 and parts[0].isdigit():
+        return ("pointer", parts[0], mask, count)
+    kind = _event_kinds.get(parts[0])
+    if kind is None:
+        return ("key", "-".join(parts), mask, count)
+    return (kind, "-".join(parts[1:]), mask, count)
+
+
+def _bind(bindings, sequence, func, add):
+    pattern = _pattern(sequence)
+    if not callable(func):
+        raise TclError("Передай функцію для обробки події.")
+    if add not in ("+", True) or pattern not in bindings:
+        bindings[pattern] = {}
+    identifier = str(next(_ids))
+    bindings[pattern][identifier] = func
+    _changed()
+    return identifier
+
+
+def _subscriptions(bindings):
+    # A drag binding alone should not send every hover to the Python worker.
+    events = set()
+    for kind, detail, mask, _ in bindings:
+        if kind.startswith("<<"):
+            continue
+        events.add("drag" if kind == "motion" and mask & 0x700 else kind)
+        if kind in ("pointer", "pointer-release") and detail in ("", "3"):
+            events.add("contextmenu")
+    return events
+
+
+def _notify(bindings, kind, event, count):
+    # Tk uses the most specific binding for each target. '+' adds callbacks
+    # to that binding, not to every matching spelling of the same event.
+    detail = event.keysym if kind in ("key", "release") else str(event.num)
+    best, handlers = None, ()
+    for (name, key, mask, clicks), callbacks in bindings.items():
+        if name != kind or clicks > count or event.state & mask != mask:
+            continue
+        if key and key != detail:
+            continue
+        rank = (clicks, bool(key), mask.bit_count())
+        if best is None or rank > best:
+            best, handlers = rank, callbacks.values()
+    for handler in list(handlers):
+        if _call(handler, event) == "break":
+            return True
+    return False
+
+
+class EventType(StrEnum):
+    KeyPress = "2"
+    KeyRelease = "3"
+    ButtonPress = "4"
+    ButtonRelease = "5"
+    Motion = "6"
+    Enter = "7"
+    Leave = "8"
+    FocusIn = "9"
+    FocusOut = "10"
+    VirtualEvent = "35"
+    MouseWheel = "38"
+
+
+_event_types = {_event_kinds[t.name]: t for t in EventType if t.name in _event_kinds}
+
+
 class Event:
     def __init__(self, widget, source):
         self.widget = widget
+        self.type = _event_types.get(source.get("event"), EventType.VirtualEvent)
         self.x = source.get("x", 0)
         self.y = source.get("y", 0)
-        self.x_root, self.y_root = self.x, self.y
+        self.x_root = source.get("xRoot", self.x)
+        self.y_root = source.get("yRoot", self.y)
+        self.num = source.get("button", 1 if source.get("event") in ("pointer", "pointer-release") else 0)
+        self.delta = source.get("delta", 0)
+        self.state = source.get("state", 0)
+        self.keycode = source.get("keycode", 0)
+        self.time = source.get("time", 0)
         key = source.get("key", "")
         aliases = {"Enter": "Return", " ": "space", "ArrowLeft": "Left", "ArrowRight": "Right",
-                   "ArrowDown": "Down", "ArrowUp": "Up"}
+                   "ArrowDown": "Down", "ArrowUp": "Up", "Backspace": "BackSpace",
+                   "PageUp": "Prior", "PageDown": "Next", "Shift": "Shift_L",
+                   "Control": "Control_L", "Alt": "Alt_L", "Meta": "Meta_L"}
         self.keysym = aliases.get(key, key)
-        self.char = key if len(key) == 1 else "\r" if key == "Enter" else ""
-        self.num = source.get("button", 1)
+        self.char = key if len(key) == 1 else {
+            "Enter": "\r", "Tab": "\t", "Backspace": "\b", "Escape": "\x1b", "Delete": "\x7f"
+        }.get(key, "")
 
 
 class Widget:
@@ -202,6 +307,7 @@ class Widget:
         self._options = _options(cnf, kw)
         self._children = []
         self._bindings = {}
+        self._blocked_click = False
         self._layout = {}
         self._tracks = {"row": {}, "column": {}}
         self._focus = 0
@@ -273,21 +379,25 @@ class Widget:
     rowconfigure, columnconfigure = grid_rowconfigure, grid_columnconfigure
 
     def bind(self, sequence, func=None, add=None):
-        if func is not None:
-            handlers = self._bindings.setdefault(sequence, [])
-            if add != "+":
-                handlers.clear()
-            handlers.append(func)
-        return sequence
+        if func is None:
+            return sequence
+        return _bind(self._bindings, sequence, func, add)
 
     def unbind(self, sequence, funcid=None):
-        self._bindings.pop(sequence, None)
+        pattern = _pattern(sequence)
+        handlers = self._bindings.get(pattern)
+        if handlers and funcid is not None:
+            handlers.pop(funcid, None)
+        if not handlers or funcid is None:
+            self._bindings.pop(pattern, None)
+        _changed()
 
     def bind_all(self, sequence, func, add=None):
-        handlers = _global_bindings.setdefault(sequence, [])
-        if add != "+":
-            handlers.clear()
-        handlers.append(func)
+        return _bind(_global_bindings, sequence, func, add)
+
+    def unbind_all(self, sequence):
+        _global_bindings.pop(_pattern(sequence), None)
+        _changed()
 
     def bindtags(self):
         return (str(self._id), type(self).__name__, "all")
@@ -353,13 +463,16 @@ class Widget:
             timer.cancel()
 
     def _model(self):
+        events = _subscriptions(self._bindings)
+        if self._kind == "window":
+            events.update(_subscriptions(_global_bindings))
         model = {"id": self._id, "kind": self._kind,
                  "options": {key: _serializable(value) for key, value in self._options.items() if key in _visible_options},
                  "layout": {key: _serializable(value) for key, value in self._layout.items()},
                  "tracks": self._tracks,
                  "children": [child._model() for child in self._children if child._layout],
                  "focus": self._focus, "revision": self._revision,
-                 "bind": bool(self._bindings)}
+                 "events": sorted(events)}
         text = self._options.get("textvariable")
         if isinstance(text, Variable):
             model["options"]["text"] = str(text._value)[:10000]
@@ -843,40 +956,33 @@ def _dispatch(payload):
             return
         if widget.cget("state") == DISABLED:
             return
-        event = Event(widget, data)
-        names = {
-            "invoke": ["<Button-1>", "<ButtonPress-1>", "<ButtonRelease-1>"],
-            "pointer": ["<Button-1>", "<Button>", "<ButtonPress>", "<ButtonPress-1>"],
-            "pointer-release": ["<ButtonRelease>", "<ButtonRelease-1>"],
-            "drag": ["<B1-Motion>", "<Motion>"],
-            "double": ["<Double-Button-1>"],
-            "key": ["<Key>", "<KeyPress>", f"<{event.keysym}>", f"<KeyPress-{event.keysym}>"],
-            "release": ["<KeyRelease>", f"<KeyRelease-{event.keysym}>"],
-            "change": ["<<ComboboxSelected>>"] if isinstance(widget, Combobox) else ["<<ListboxSelect>>"],
-        }.get(event_name, [])
         if event_name in ("input", "change"):
             serial = data.get("revision", 0)
             if isinstance(serial, int) and serial >= widget._revision:
                 widget._revision = serial
                 widget._input(data.get("value", ""), data)
-        ancestor = widget
-        notified = set()
-        while ancestor is not None:
-            for name in names:
-                for handler in list(ancestor._bindings.get(name, ())):
-                    if handler not in notified:
-                        notified.add(handler)
-                        if _call(handler, event) == "break":
-                            return
-            ancestor = ancestor.master
-        for name in names:
-            for handler in list(_global_bindings.get(name, ())):
-                if handler not in notified:
-                    notified.add(handler)
-                    if _call(handler, event) == "break":
-                        return
+            if event_name == "input":
+                return
+            event_name = "<<ComboboxSelected>>" if isinstance(widget, Combobox) else "<<ListboxSelect>>"
         if event_name == "invoke":
-            widget._invoke()
+            # Native click follows the distinct press and release messages.
+            if not (data.get("button") and widget._blocked_click):
+                widget._invoke()
+            widget._blocked_click = False
+            return
+        if event_name == "pointer":
+            widget._blocked_click = False
+        event = Event(widget, data)
+        count = data.get("count", 1)
+        ancestor = widget
+        while ancestor is not None:
+            if _notify(ancestor._bindings, event_name, event, count):
+                if event_name in ("pointer", "pointer-release"):
+                    widget._blocked_click = True
+                return
+            ancestor = ancestor.master
+        if _notify(_global_bindings, event_name, event, count) and event_name in ("pointer", "pointer-release"):
+            widget._blocked_click = True
     except Exception:
         traceback.print_exc()
     finally:

@@ -97,9 +97,9 @@
     else if (typeof event.value === 'boolean' || Number.isFinite(event.value)) bounded.value = event.value;
     else if (Array.isArray(event.value)) bounded.value = event.value.slice(0,250).filter(Number.isSafeInteger);
     if (typeof event.key === 'string') bounded.key = event.key.slice(0,32);
-    if (Number.isFinite(event.x)) bounded.x = event.x;
-    if (Number.isFinite(event.y)) bounded.y = event.y;
-    for (const name of ['button','cursor','revision']) if (Number.isSafeInteger(event[name])) bounded[name] = event[name];
+    for (const name of ['x','y','xRoot','yRoot','button','count','delta','state','keycode','time','cursor','revision']) {
+      if (Number.isSafeInteger(event[name])) bounded[name] = event[name];
+    }
     if (tkReply) {
       const resolve = tkReply;
       tkReply = undefined;
